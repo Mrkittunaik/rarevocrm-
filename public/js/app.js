@@ -412,6 +412,7 @@ function gcols(sc) {
   if (!hid.has('notes')) c.push({ k: 'notes', l: lb('notes'), w: W('notes', 260), built: true });
   if (sc.sid === 'master' || (one && one.source === 'whatsapp')) c.push({ k: 'wa', l: 'Last WhatsApp', w: W('wa', 220) }, { k: 'waAt', l: 'Last chat', w: W('waAt', 140) });
   if (one && one.order && one.order.length) { const idx = k => { const i = one.order.indexOf(k); return i < 0 ? 999 : i; }; const fixed = c.filter(x => x.k === 'color'), rest = c.filter(x => x.k !== 'color'); rest.sort((a, b) => idx(a.k) - idx(b.k)); c.length = 0; c.push(...fixed, ...rest); }
+  { let po = null; try { po = JSON.parse(localStorage.getItem('rarevo-colord-' + sk(sc)) || 'null'); } catch (e) {} if (Array.isArray(po) && po.length) { const idx = k => { const i = po.indexOf(k); return i < 0 ? 999 : i; }; const fixed = c.filter(x => x.k === 'color'), rest = c.filter(x => x.k !== 'color'); rest.sort((a, b) => idx(a.k) - idx(b.k)); c.length = 0; c.push(...fixed, ...rest); } }
   c.push({ k: 'act', l: '', w: 104 });
   { const hc = (UI.grid[sk(sc)] || {}).hc; if (hc && hc.length) c = c.filter(x => !hc.includes(x.k)); }
   if (one && one.myCols && one.myCols.hide.length) c = c.filter(x => !one.myCols.hide.includes(x.k));
@@ -631,6 +632,7 @@ function bulkBar(sc) {
    <select class="sel" id="bkSt"><option value="">Set status…</option>${STATUSES.map(s => `<option>${s}</option>`).join('')}</select><button class="btn" data-act="bulk" data-v="status">Apply</button>
    <span class="bkfu">Follow-up <input class="inp" type="datetime-local" id="bkFu" style="height:30px;width:190px"><button class="btn" data-act="bulk" data-v="fu">Set</button><button class="btn" data-act="bulkfu" data-v="1">Tomorrow 10am</button><button class="btn" data-act="bulkfu" data-v="0">Remove</button></span>
    ${m && oneBiz ? `<select class="sel" id="bkSh"><option value="">Move to sheet…</option>${sheetsOf(oneBiz).map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select><button class="btn" data-act="bulk" data-v="move">Move</button>` : ''}
+   ${oneBiz ? bulkColors(oneBiz) : ''}
    <span class="sp"></span>${pperm('export') ? '<button class="btn" data-act="bulk" data-v="export">Export</button>' : ''}${m || pperm('delete') ? `<button class="btn danger" data-act="bulk" data-v="delete">Delete</button>` : ''}<button class="btn" data-act="bulk" data-v="clear">Clear</button></div>`;
 }
 function refreshBody(k) {
@@ -820,10 +822,11 @@ async function fillDown(toRi) {
   const n = await applyChanges(ch, 'fill down'); if (n) { selRange(R.r1, R.c1, toRi, R.c2); toast(`Filled ${n} rows`, 'Ctrl+Z to undo'); }
 }
 async function moveColumn(from, to) {
-  const sc = UI.scopes[UI.curScope]; if (!sc || sc.sid === 'master') return toast('Move columns inside a sheet');
-  const sh = SH(sc.sid); if (!canManage(sh.businessId)) return toast('Only the business admin can move columns');
-  if (from === to) return;
+  const sc = UI.scopes[UI.curScope]; if (!sc || from === to) return;
   const keys = UI.dcols.map(c => c.k); const [k] = keys.splice(from, 1); keys.splice(to, 0, k);
+  const sh = sc.sid === 'master' ? null : SH(sc.sid);
+  if (!sh || !canManage(sh.businessId)) { colOrderMine(sc, keys); UI.cur = { rid: UI.vrows[UI.anchor ? UI.anchor.ri : 0], k }; UI.rng = null; softRender(); return toast('Column moved', sh ? 'Only on your screen — the business admin sets the order for everyone' : 'Saved for the master sheet on this device'); }
+  try { localStorage.removeItem('rarevo-colord-' + sk(sc)); } catch (e) {}
   const rest = (sh.order || []).filter(x => !keys.includes(x));
   try { putSheet(await api('PUT', '/sheets/' + sh.id, { order: keys.concat(rest) })); UI.cur = { rid: UI.vrows[UI.anchor ? UI.anchor.ri : 0], k }; UI.rng = null; softRender(); } catch (e) { toast(e.message, '', 1); }
 }
@@ -1693,7 +1696,7 @@ const A = {
   docoldel: el => run(async () => { const r = await api('POST', `/sheets/${el.dataset.id}/column`, { action: 'delete', key: el.dataset.v }); putSheet(r.sheet); r.rows.forEach(putRow); closeModal(); UI.rng = null; softRender(); }, 'Column deleted — restore from Deleted columns'),
   colmove: el => { closePop(); const ci = UI.dcols.findIndex(c => c.k === el.dataset.v); moveColumn(ci, ci + +el.dataset.d); },
   colswap: el => { const ci = UI.dcols.findIndex(c => c.k === el.dataset.v); popMenu(el, `<div class="mh small muted">Swap “${esc(UI.dcols[ci].l)}” with…</div>` + UI.dcols.map((c, i) => i === ci ? '' : pi('doswap', `<b>${c.letter}</b>&nbsp; ${esc(c.l)}`, { a: ci, b: i })).join('')); },
-  doswap: el => { closePop(); const a = +el.dataset.a, b = +el.dataset.b, sc = UI.scopes[UI.curScope], sh = SH(sc.sid); if (!sh || !canManage(sh.businessId)) return toast('Only the business admin can move columns'); const keys = UI.dcols.map(c => c.k); [keys[a], keys[b]] = [keys[b], keys[a]]; run(async () => { putSheet(await api('PUT', '/sheets/' + sh.id, { order: keys.concat((sh.order || []).filter(x => !keys.includes(x))) })); softRender(); }, 'Columns swapped'); },
+  doswap: el => { closePop(); const a = +el.dataset.a, b = +el.dataset.b, sc = UI.scopes[UI.curScope], sh = SH(sc.sid); const keys = UI.dcols.map(c => c.k); [keys[a], keys[b]] = [keys[b], keys[a]]; if (!sh || !canManage(sh.businessId)) { colOrderMine(sc, keys); softRender(); return toast('Columns swapped'); } run(async () => { putSheet(await api('PUT', '/sheets/' + sh.id, { order: keys.concat((sh.order || []).filter(x => !keys.includes(x))) })); softRender(); }, 'Columns swapped'); },
   sortpos: el => { closePop(); const g = gs(el.dataset.g); g.sort = 'pos'; g.dir = 1; softRender(); },
   bin: el => { closePop(); const sh = SH(el.dataset.id); modal('Deleted columns — ' + sh.name, (sh.bin || []).length ? `<table class="t"><thead><tr><th>Column</th><th>What happened</th><th class="num">Values</th><th>When</th><th></th></tr></thead><tbody>${sh.bin.map(b => `<tr><td><b>${esc(b.label)}</b></td><td>${b.type === 'clear' ? 'Emptied' : b.type === 'hide' ? 'Removed (built-in)' : 'Deleted'}</td><td class="num">${b.count || 0}</td><td class="small muted">${esc(rel(b.at))} · ${esc(b.by || '')}</td><td><button class="btn xs pri" data-act="restorecol" data-id="${sh.id}" data-v="${esc(b.id)}">Restore</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">Nothing deleted yet</div>', `<button class="btn pri" data-act="close">Done</button>`, { nofocus: true }); },
   restorecol: el => run(async () => { const r = await api('POST', `/sheets/${el.dataset.id}/column`, { action: 'restore', binId: el.dataset.v }); putSheet(r.sheet); r.rows.forEach(putRow); closeModal(); softRender(); }, 'Restored'),
@@ -3061,6 +3064,21 @@ document.addEventListener('change', e => {
   if (d.act === 'eawho') { UI.ea = null; UI.perm.who = el.value; UI.ea = null; const b = B(R.bid); if (b) UI.ea = eaLoad(b, el.value); render(); }
   else if (d.act === 'eaact') { UI.ea.perms[d.v] = el.checked; render(); }
   else if (d.act === 'eacol') { UI.ea.cols[d.id][d.k] = el.value; render(); }
+});
+
+/* ---------- v8.2 · move columns on the master sheet (and personal order), apply colour labels to selected rows ---------- */
+function colOrderMine(sc, keys) { try { localStorage.setItem('rarevo-colord-' + sk(sc), JSON.stringify(keys.filter(k => k !== 'color' && k !== 'act'))); } catch (e) {} }
+function bulkColors(bid) {
+  const lab = labelsOf(bid), sel = UI.bkCol && (UI.bkCol === '-' || colorsOf(bid).includes(UI.bkCol)) ? UI.bkCol : '';
+  return `<span class="bkcol"><span class="small">Colour</span>${colorsOf(bid).map(c => `<button class="bksw ${sel === c ? 'on' : ''}" data-act="bkcol" data-v="${c}" title="${esc(lab[c] || LABELS[c] || c)}" aria-pressed="${sel === c}"><i class="cd" style="--c:var(--c-${c})"></i><span>${esc(lab[c] || LABELS[c] || c)}</span></button>`).join('')}<button class="bksw ${sel === '-' ? 'on' : ''}" data-act="bkcol" data-v="-" title="No colour">✕<span>None</span></button>${canManage(bid) ? `<button class="bksw add" data-act="addcolor" data-id="${bid}" title="Add a colour and name">${ic('plus')}<span>New</span></button>` : ''}<button class="btn pri" data-act="bkcolgo" ${sel ? '' : 'disabled'}>Apply colour</button></span>`;
+}
+Object.assign(A, {
+  bkcol: el => { UI.bkCol = UI.bkCol === el.dataset.v ? '' : el.dataset.v; const bb = $('.bulk'); if (bb) { const sc = UI.scopes[UI.curScope]; bb.outerHTML = bulkBar(sc); } else render(); },
+  bkcolgo: () => run(async () => {
+    const color = UI.bkCol === '-' ? '' : UI.bkCol, ids = [...UI.sel].filter(id => { const r = RW(id); return r && canEdit(r); }); if (!ids.length) throw new Error('You cannot edit the selected rows');
+    let n = 0; for (let i = 0; i < ids.length; i += 2000) { const res = await api('POST', '/rows/cells', { changes: ids.slice(i, i + 2000).map(id => ({ id, patch: { color } })) }); res.rows.forEach(r => { const o = RW(r.id); putRow(o ? { ...o, color: r.color } : r); }); n += res.rows.length; }
+    UI.bkCol = ''; softRender(); toast(`Colour ${color ? '“' + (labelsOf(RW(ids[0]).businessId)[color] || color) + '” applied' : 'removed'} — ${n} row${n === 1 ? '' : 's'}`);
+  }),
 });
 
 window.__crm = { get S() { return S; }, get UI() { return UI; }, open: id => detail(id) };
