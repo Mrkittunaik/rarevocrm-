@@ -561,8 +561,12 @@
     });
     on('DELETE', '/sheets/:id', (u, p) => {
       const sh = sheet(p.id); need(sh, 404, 'Sheet not found'); manage(u, sh.businessId);
-      need(db.sheets.filter(s => s.businessId === sh.businessId).length > 1, 400, 'A business needs at least one sheet');
-      db.sheets = db.sheets.filter(s => s.id !== sh.id); db.rows = db.rows.filter(r => r.sheetId !== sh.id); if (db.snaps) delete db.snaps[sh.id]; return { ok: true };
+      // any sheet can be deleted, even the last one (the master sheet is then simply empty). Its rows go to Deleted rows for 30 days.
+      const rs = db.rows.filter(r => r.sheetId === sh.id); if (rs.length) trashRows(rs, u);
+      db.sheets = db.sheets.filter(s => s.id !== sh.id); if (db.snaps) delete db.snaps[sh.id];
+      (db.sources || []).forEach(x => { if (x.tab === sh.id) delete x.tab; if (x.sheetId === sh.id) x.sheetId = ''; });
+      const bb = biz(sh.businessId); if (bb && bb.web && bb.web.sheetId === sh.id) bb.web.sheetId = '';
+      return { ok: true, trashed: rs.length };
     });
 
     // access: per-sheet view/edit + master sheet view
@@ -1573,7 +1577,7 @@
       const b = db.businesses.find(x => x.web && x.web.key === key);
       if (!b) throw E(404, 'Unknown website key');
       if (!b.web.enabled) throw E(403, 'Website collection is switched off for this business');
-      const sh = sheet(b.web.sheetId) || db.sheets.find(s => s.businessId === b.id); need(sh, 400, 'No sheet to save into');
+      const sh = sheet(b.web.sheetId) || leadSheet(b.id);
       const items = Array.isArray(payload.items) ? payload.items.slice(0, 2000) : [payload];
       const res = { created: 0, updated: 0, skipped: 0 };
       for (const it of items) res[intake(b, sh, it || {}, it && it.kind === 'user' ? 'Website sign-up' : 'Website form')]++;
@@ -1587,7 +1591,7 @@
     }
     function publicSubmit(id, values, meta) {
       const f = db.forms.find(x => x.id === id); if (!f) throw E(404, 'Form not found'); need(f.active, 403, 'This form is closed');
-      const b = biz(f.businessId), sh = sheet(f.sheetId) || db.sheets.find(s => s.businessId === b.id);
+      const b = biz(f.businessId), sh = sheet(f.sheetId) || leadSheet(b.id);
       const fields = {};
       for (const q of f.fields) {
         const val = values ? values[q.id] : '';
@@ -2105,8 +2109,8 @@
       bb.masterCols = out; return { masterCols: out };
     });
     // import a file worksheet as its own sheet tab, with the original column names, not yet in the master sheet
-    on('POST', '/businesses/:id/import-sheet', (u, p, b) => {
-      see(u, p.id); need(canImportBiz(u, p.id), 403, 'You do not have permission to import data for this business');
+    function rawSheet(u, bid, b) {
+      const p = { id: bid };
       const heads0 = (Array.isArray(b.heads) ? b.heads : []).slice(0, 200).map((h, i) => String(h ?? '').trim() || 'Column ' + (i + 1)); need(heads0.length, 400, 'The file has no column headings');
       const seen = {}, heads = heads0.map(h => { const k = h.toLowerCase(); seen[k] = (seen[k] || 0) + 1; return seen[k] > 1 ? `${h} (${seen[k]})` : h; });
       let name = String(b.name || 'Imported sheet').trim().slice(0, 80) || 'Imported sheet', n = 2; const base = name; while (db.sheets.some(x => x.businessId === p.id && x.name.toLowerCase() === name.toLowerCase())) name = `${base} (${n++})`;
@@ -2124,6 +2128,14 @@
         log(r, u, `Imported into “${sh.name}” (not in the master sheet until the sheet is connected)`); db.rows.push(r); added++;
       }
       return { sheet: sh, rows: db.rows.filter(r => r.sheetId === sh.id), added };
+    }
+    on('POST', '/businesses/:id/import-sheet', (u, p, b) => { see(u, p.id); need(canImportBiz(u, p.id), 403, 'You do not have permission to import data for this business'); return rawSheet(u, p.id, b); });
+    // turn an older staged upload into its own sheet tab (not connected to the master sheet), then remove the staged copy
+    on('POST', '/sources/:id/to-sheet', (u, p) => {
+      const s = srcSee(u, src(p.id)); need(s.type !== 'gsheet', 400, 'Google Sheets already have their own sheet tab');
+      const out = rawSheet(u, s.bid, { name: s.name.replace(/\.[^.]+$/, '') + (s.ws ? ' – ' + s.ws : ''), file: s.name, ws: s.ws, category: 'Imported', heads: s.heads, rows: s.rows.map(r => r.v) });
+      db.sources = db.sources.filter(x => x.id !== s.id);
+      return out;
     });
     // save / confirm / change / disconnect a sheet's master connection
     on('PUT', '/sheets/:id/master', (u, p, b) => {
@@ -2143,6 +2155,8 @@
       }
       m.map = map; m.draft = true; return { sheet: sh, rows: [] };
     });
+    function leadSheet(bid) { let sh = db.sheets.find(s => s.businessId === bid && s.source !== 'whatsapp') || db.sheets.find(s => s.businessId === bid);
+      if (!sh) { sh = { id: uid(), businessId: bid, name: 'Leads', category: 'General', columns: [], labels: {}, hidden: [], widths: {}, order: [], bin: [], access: { view: [], edit: [] }, created: now(), updated: now() }; db.sheets.push(sh); } return sh; }
     const PUSH_USER = { id: 'system', name: 'Google Sheets extension', role: 'super', businessId: '' };
     // body: { ssId, ssName, url, tabs: [{ gid, name, heads:[…], rows:[[…]], full:bool, deleted:[crmId…] }] }
     function pushHook(key, body) {
