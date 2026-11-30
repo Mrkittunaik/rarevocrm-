@@ -1,0 +1,52 @@
+# Cloudflare Workers config for RAREVO CRM v9.4 (works on the free plan)
+#
+# Deploy:   npx wrangler deploy
+# First time only, set the admin password as a secret:   npx wrangler secret put ADMIN_PASSWORD
+#
+# Upgrading from v7 or earlier: sign in as the RAREVO admin, open the profile menu -> Backup & restore -> Download backup,
+# THEN deploy. v8 adds appointments, conversions, commission and follow-up records to the same database; the first
+# request after the deploy creates follow-up records for existing "Next follow-up" dates (nothing else is invented).
+
+name = "rarevocrm"
+main = "cloudflare/worker.mjs"
+compatibility_date = "2026-06-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+# Front end (HTML/CSS/JS, embed.js, WordPress plugin zip).
+# API calls and the /login/<business> short links always go to the worker code first.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/login/*", "/client/*"]
+
+# The CRM database: one SQLite-backed Durable Object (free plan supported).
+# Keep the binding, class name and the "v1" migration exactly as they are — changing them would start an empty database.
+[[durable_objects.bindings]]
+name = "CRM"
+class_name = "CrmStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CrmStore"]
+
+# Auto-sync WhatsApp contacts, Meta spend and live Excel/Google sheets every 30 minutes
+[triggers]
+crons = ["*/30 * * * *"]
+
+# Logs in the Cloudflare dashboard (Workers -> rarevocrm -> Logs)
+[observability]
+enabled = true
+
+[vars]
+ADMIN_USERNAME = "admin"
+ADMIN_NAME = "Admin"
+ADMIN_EMAIL = "admin@rarevo.local"
+# "on" shows a business dropdown on the general login page; "off" hides it (each business then uses its own /login/<name> link)
+LOGIN_BUSINESS_LIST = "on"
+# Microsoft Excel live sync (optional): put the app ID here and the secret with  npx wrangler secret put MS_CLIENT_SECRET
+# MS_CLIENT_ID = ""
+
+# Secrets (never put them in this file):
+#   ADMIN_PASSWORD     first admin password (used only when the database is empty)
+#   MS_CLIENT_SECRET   only if you use Excel live sync
