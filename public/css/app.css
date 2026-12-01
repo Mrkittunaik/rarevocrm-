@@ -1304,3 +1304,4 @@ table.t td{padding-top:9px;padding-bottom:9px}
 [data-theme=dark] .dsh .kpi.kx:not(:first-child),[data-theme=dark] .dsh .kpi.km{background:var(--surface)}
 [data-theme=dark] .dsh .ring text,[data-theme=dark] .dsh .dc b,[data-theme=dark] .dsh .dbar h2{fill:#a7f3d0;color:#a7f3d0}
 .dsh .kpi.kx:first-child b{color:#fff}.dsh td.num[style*="--red"]{color:#b45309!important}
+.addrows .addsep{width:1px;height:18px;background:var(--line2);margin:0 6px}
