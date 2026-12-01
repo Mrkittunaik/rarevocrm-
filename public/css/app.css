@@ -1208,3 +1208,17 @@ table.t td{padding-top:9px;padding-bottom:9px}
 .tbwait{display:inline-block;width:7px;height:7px;border-radius:50%;background:#f59e0b;margin-right:5px;vertical-align:1px}
 .shtop b{font-size:14px}
 .shtbl th{text-align:left}.shtbl th.r{text-align:right}.shtbl td{vertical-align:middle}
+/* v10.6 row selection side panel */
+.gs td.rn .rnum2{cursor:pointer;display:block;width:100%;user-select:none}.gs th.rnh{cursor:pointer;font-size:11px;color:var(--pri)}
+.gs tbody tr.chk td{background:color-mix(in srgb,var(--pri) 9%,var(--surface))!important}.gs tbody tr.chk td.rn{background:var(--pri)!important;color:#fff}
+.xl:has(.selp) .sheetwrap,.xl:has(.selp) .xlbar,.xl:has(.selp) .fxbar{margin-right:296px}
+.selp{position:fixed;right:12px;top:calc(var(--topH,44px) + 64px);bottom:16px;width:280px;z-index:40;background:var(--surface);border:1px solid var(--line);border-radius:4px;box-shadow:0 8px 28px rgba(0,0,0,.12);display:flex;flex-direction:column;gap:2px;padding:10px 12px;overflow:auto}
+.sph{display:flex;align-items:center;gap:6px;padding-bottom:6px;border-bottom:1px solid var(--line);margin-bottom:4px}.sph b{font-size:14px}
+.spall{align-self:flex-start;margin:2px 0 4px}
+.sps{padding:8px 0;border-bottom:1px solid var(--line)}.spl{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);margin-bottom:6px}
+.spg{display:flex;flex-wrap:wrap;gap:5px}.spc{border:1px solid var(--line);background:var(--surface);border-radius:4px;padding:4px 8px;font:inherit;font-size:12px;cursor:pointer;color:var(--ink);display:inline-flex;align-items:center;gap:5px}
+.spc:hover{border-color:var(--line2);background:var(--soft)}.spc.on{border-color:var(--pri);background:color-mix(in srgb,var(--pri) 10%,var(--surface));font-weight:600}.spc.danger{color:#dc2626;border-color:color-mix(in srgb,#dc2626 40%,var(--line))}
+.spc .cd,.pmc .cd{width:10px;height:10px;border-radius:50%;background:var(--c);display:inline-block}
+.sps .sel,.sps .spdt{width:100%}.spdt{margin-top:6px}.spf{display:flex;gap:6px;flex-wrap:wrap;padding-top:10px}.spt{margin-top:auto;padding-top:8px}
+.pop .pmrow{display:flex;flex-wrap:wrap;gap:2px;padding:0 6px 4px;max-width:330px}.pop .pmc{width:auto!important;padding:4px 8px!important;font-size:12px;border:1px solid var(--line)!important;border-radius:4px;gap:5px}
+@media (max-width:900px){.selp{left:12px;width:auto;top:auto;max-height:55vh}.xl:has(.selp) .sheetwrap{margin-right:0}}
