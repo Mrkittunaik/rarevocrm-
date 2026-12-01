@@ -2104,7 +2104,8 @@
       const bb = manage(u, p.id), prev = bb.masterCols || [], out = [], seen = new Set();
       for (const c of (Array.isArray(b.cols) ? b.cols : []).slice(0, 100)) { const name = String(c.name || '').trim().slice(0, 60); if (!name) continue;
         need(!MASTER_FIELDS.some(f => f[1].toLowerCase() === name.toLowerCase()) && !seen.has(name.toLowerCase()), 400, `“${name}” is already a master column`); seen.add(name.toLowerCase());
-        const old = c.id && prev.find(x => x.id === c.id); out.push({ id: old ? old.id : 'mc' + uid(), name, type: ['text', 'number', 'date'].includes(c.type) ? c.type : 'text' }); }
+        const old = c.id && prev.find(x => x.id === c.id); const o = { id: old ? old.id : 'mc' + uid(), name, type: ['text', 'number', 'date'].includes(c.type) ? c.type : 'text' }; if (old && old.fx) o.fx = old.fx; out.push(o); }
+      for (const x of prev) if (x.fx && !out.some(y => y.id === x.id)) out.push(x); // fixed columns cannot be deleted
       const gone = prev.filter(x => !out.some(y => y.id === x.id)).map(x => 'm:' + x.id);
       if (gone.length) db.sheets.forEach(sh => { if (sh.businessId === bb.id && sh.master && sh.master.map) for (const c in sh.master.map) if (gone.includes(sh.master.map[c])) delete sh.master.map[c]; });
       bb.masterCols = out; return { masterCols: out };
@@ -2202,8 +2203,21 @@
       }
       save(); return { ok: true, tabs: out };
     }
+    // fixed master columns every business has (can be renamed and moved, not deleted)
+    const FIXED_MC = [['date', 'Date', 'date'], ['business', 'Business', 'text'], ['category', 'Category', 'text']];
+    function ensureFixed() {
+      for (const bb of db.businesses) {
+        const L = bb.masterCols = bb.masterCols || [];
+        for (const [fx, name, type] of FIXED_MC) {
+          if (L.some(c => c.fx === fx)) continue;
+          const same = L.find(c => !c.fx && String(c.name).trim().toLowerCase() === name.toLowerCase());
+          if (same) same.fx = fx; else L.push({ id: 'fx_' + fx, name, type, fx });
+        }
+      }
+    }
     async function handle(method, path, body, u) {
       try {
+        ensureFixed();
         need(u, 401, 'Please sign in');
         const clean = path.split('?')[0].replace(/\/+$/, '') || '/';
         for (const [m, re, f] of R) {
