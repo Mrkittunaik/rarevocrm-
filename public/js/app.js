@@ -323,7 +323,7 @@ function vOver(b) {
   const t30 = ymd(now - 29 * DAY), sp = spendOf(b.id, t30), spend = sum(sp, s => s.spend);
   const metaLeads = rows.filter(r => r.source === 'Meta Ads' && r.added >= now - 30 * DAY).length;
   const days = [...Array(14)].map((_, i) => ymd(now - (13 - i) * DAY)), dv = days.map(d => sum(sp.filter(s => s.date === d), s => s.spend)), mx = Math.max(1, ...dv);
-  return dash(b) + `<div class="kpis">
+  return dash(b) + `<h3 class="dsec">Business at a glance</h3><div class="kpis kbz">
    <div class="kpi"><small>Records</small><b>${num(rows.length)}</b><span>${num(rows.filter(open_).length)} open · ${num(rows.filter(r => !r.owner).length)} unassigned</span></div>
    <div class="kpi"><small>New this week</small><b>${num(rows.filter(r => r.added > now - 7 * DAY).length)}</b><span>last 7 days</span></div>
    <div class="kpi ${due.some(r => r.followUp < now) ? 'warn' : ''}"><small>Follow-ups due today</small><b>${due.length}</b><span>${due.filter(r => r.followUp < now).length} overdue</span></div>
@@ -338,7 +338,7 @@ function vOver(b) {
     ${sheetsOf(b.id).map(s => { const rs = rows.filter(r => r.sheetId === s.id); return `<tr style="cursor:pointer" data-go="/b/${b.id}/sheets/${s.id}"><td><b>${esc(s.name)}</b></td><td><span class="pill">${esc(s.category)}</span></td><td class="num">${rs.length}</td><td class="num">${rs.filter(open_).length}</td><td class="num">${rs.filter(r => r.status === 'Won').length}</td><td class="small muted">${esc(rel(s.updated || s.createdAt))}</td></tr>`; }).join('')}
     </tbody></table></div></div>
    ${canManage(b.id) ? `<div class="card"><div class="ch"><h2>Meta spend · last 14 days</h2><span class="sp"></span><button class="btn sm" data-go="/b/${b.id}/meta">Details</button></div>
-    ${spend ? `<div class="bars">${dv.map((x, i) => `<div class="bc" title="${esc(fDs(pD(days[i])))}: ${esc(money(x, b.currency))}"><i style="height:${x / mx * 100}%;--c:var(--meta)"></i></div>`).join('')}</div><div class="axis"><span>${esc(fDs(pD(days[0])))}</span><span>${esc(fDs(pD(days[13])))}</span></div>` : `<div class="empty">No spend recorded yet — connect Meta or add spend manually.</div>`}` : ''}</div>
+    ${spend ? areaChart([{ n: 'Spend', v: dv, c: '#059669', id: 'm' }], days.map(d => ({ l: fDs(pD(d)) })), x => money(x, b.currency)) : `<div class="empty">No spend recorded yet — connect Meta or add spend manually.</div>`}` : ''}</div>
   </div><div class="stack">
    <div class="card"><div class="ch"><h2>Due today</h2><span class="sp"></span><button class="btn sm" data-go="/b/${b.id}/follow-ups">All</button></div><div class="list">${due.slice(0, 8).map(r => `<div class="li"><span class="dot ${r.followUp < now ? 'err' : 'warn'}"></span><div class="tx"><b>${esc(r.name || '(no name)')}</b><small>${esc(fT(r.followUp))} · ${esc(rel(r.followUp))} · ${esc(uname(r.owner))}</small></div><button class="btn xs" data-act="open" data-id="${r.id}">Open</button></div>`).join('') || '<div class="empty">Nothing due today</div>'}</div></div>
    <div class="card"><h2 style="margin-bottom:8px">Connections</h2>${connLine(b, 'wa')}${canManage(b.id) ? connLine(b, 'meta') : ''}</div>
@@ -2363,25 +2363,88 @@ document.addEventListener('dragover', e => { const d = e.target.closest && e.tar
 document.addEventListener('dragleave', e => { const d = e.target.closest && e.target.closest('#impDrop'); if (d) d.classList.remove('over'); });
 document.addEventListener('drop', e => { const d = e.target.closest && e.target.closest('#impDrop'); if (!d) return; e.preventDefault(); d.classList.remove('over'); const f = e.dataTransfer.files && e.dataTransfer.files[0]; if (f) { impKeep(); impPick(f); } });
 
-/* ---------------- lead dashboard ---------------- */
+/* ---------------- lead dashboard (v10.9 charts) ---------------- */
+const SRC_C = { sheet: '#047857', wa: '#10b981', web: '#34d399', meta: '#064e3b', manual: '#a7f3d0' };
+const ST_C = { New: '#6ee7b7', Contacted: '#34d399', Interested: '#10b981', Meeting: '#059669', 'Meeting set': '#059669', Negotiation: '#047857', Won: '#064e3b', Converted: '#064e3b', Lost: '#cbd5d1', Rejected: '#cbd5d1' };
+const PAL = ['#065f46', '#0f766e', '#15803d', '#4ade80', '#86efac', '#bbf7d0'];
+function dBuckets(range, all) {
+  const now = Date.now(), t = sod(now), B = [];
+  if (range === 'today') { for (let h = 0; h < 24; h++) B.push({ l: h + ':00', s: t + h * 3600e3, e: t + (h + 1) * 3600e3 }); return B; }
+  if (range !== 'all') { const n = +range; for (let i = n - 1; i >= 0; i--) { const s = t - i * DAY; B.push({ l: fDs(s), s, e: s + DAY }); } return B; }
+  const first = Math.min(now, ...all.map(r => r.added || now)), d = new Date(first); d.setDate(1); d.setHours(0, 0, 0, 0);
+  const end = new Date(now); end.setDate(1); end.setHours(0, 0, 0, 0); const L = [];
+  while (d <= end) { const s = d.getTime(); d.setMonth(d.getMonth() + 1); L.push({ l: new Date(s).toLocaleDateString(undefined, { month: 'short', year: '2-digit' }), s, e: d.getTime() }); }
+  return L.slice(-24);
+}
+function spark(v, c) {
+  const mx = Math.max(1, ...v), n = Math.max(1, v.length - 1), pts = v.map((x, i) => `${(i / n * 100).toFixed(2)},${(28 - x / mx * 26).toFixed(2)}`).join(' ');
+  return `<svg class="spk" viewBox="0 0 100 30" preserveAspectRatio="none"><polygon points="0,30 ${pts} 100,30" style="fill:${c};opacity:.12"/><polyline points="${pts}" style="stroke:${c}" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function areaChart(series, B, unit) {
+  const W = 600, H = 200, mx = Math.max(1, ...series.flatMap(s => s.v)), n = Math.max(1, B.length - 1);
+  const X = i => i / n * W, Y = x => H - 6 - x / mx * (H - 16);
+  const path = v => v.map((x, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(x).toFixed(1)}`).join('');
+  const grid = [0, .25, .5, .75, 1].map(f => `<line x1="0" x2="${W}" y1="${Y(mx * f)}" y2="${Y(mx * f)}" class="gl" vector-effect="non-scaling-stroke"/>`).join('');
+  const hit = B.map((b, i) => `<rect x="${(X(i) - W / n / 2).toFixed(1)}" y="0" width="${(W / n).toFixed(1)}" height="${H}" class="hit"><title>${esc(b.l)}\n${series.map(s => s.n + ': ' + (unit ? unit(s.v[i]) : num(s.v[i]))).join('\n')}</title></rect>`).join('');
+  const step = Math.max(1, Math.ceil(B.length / 7)), ax = B.map((b, i) => i % step === 0 || i === B.length - 1 ? `<span style="left:${(i / n * 100).toFixed(2)}%">${esc(b.l)}</span>` : '').join('');
+  return `<div class="ach"><div class="ay"><span>${unit ? unit(mx) : num(mx)}</span><span>${unit ? unit(mx / 2) : num(Math.round(mx / 2))}</span><span>0</span></div><div class="ap"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid}${series.map((s, k) => `<defs><linearGradient id="ag${k}${s.id || ''}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${s.c}" stop-opacity=".28"/><stop offset="1" stop-color="${s.c}" stop-opacity="0"/></linearGradient></defs><path d="${path(s.v)}L${W},${H}L0,${H}Z" fill="url(#ag${k}${s.id || ''})"/><path d="${path(s.v)}" fill="none" stroke="${s.c}" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`).join('')}${hit}</svg><div class="ax">${ax}</div></div></div>`;
+}
+function donut(parts, center, sub) {
+  const tot = parts.reduce((a, p) => a + p[1], 0); let off = 25;
+  const segs = tot ? parts.filter(p => p[1]).map(([l, n, c]) => { const pc = n / tot * 100, s = `<circle r="15.915" cx="21" cy="21" fill="none" stroke="${c}" stroke-width="5" stroke-dasharray="${Math.max(0, pc - .6).toFixed(2)} ${(100 - pc + .6).toFixed(2)}" stroke-dashoffset="${off.toFixed(2)}"><title>${esc(l)}: ${n} (${Math.round(pc)}%)</title></circle>`; off -= pc; return s; }).join('') : '';
+  return `<div class="dnt"><svg viewBox="0 0 42 42"><circle r="15.915" cx="21" cy="21" fill="none" class="trk" stroke-width="5"/>${segs}</svg><div class="dc"><b>${center}</b><small>${sub}</small></div></div>
+   <div class="lgd">${parts.map(([l, n, c]) => `<div><i style="background:${c}"></i><span>${esc(l)}</span><b>${num(n)}</b><small>${tot ? Math.round(n / tot * 100) : 0}%</small></div>`).join('')}</div>`;
+}
+function ring(pc, c, lab) { return `<svg class="ring" viewBox="0 0 42 42"><circle r="15.915" cx="21" cy="21" fill="none" class="trk" stroke-width="4"/><circle r="15.915" cx="21" cy="21" fill="none" stroke="${c}" stroke-width="4" stroke-linecap="round" stroke-dasharray="${pc} ${100 - pc}" stroke-dashoffset="25"/><text x="21" y="23.5" text-anchor="middle">${lab}</text></svg>`; }
+function fuCal(b, all) {
+  const C = UI.dcal = UI.dcal || 0, now = new Date(), m = new Date(now.getFullYear(), now.getMonth() + C, 1), y = m.getFullYear(), mo = m.getMonth();
+  const days = new Date(y, mo + 1, 0).getDate(), lead = (m.getDay() + 6) % 7, map = {};
+  all.filter(r => r.followUp && !r.fuDone).forEach(r => { const d = new Date(r.followUp); if (d.getFullYear() === y && d.getMonth() === mo) map[d.getDate()] = (map[d.getDate()] || 0) + 1; });
+  const td = C === 0 ? now.getDate() : -1, cells = [...Array(lead)].map(() => '<span></span>').concat([...Array(days)].map((_, i) => { const d = i + 1, n = map[d] || 0, past = C < 0 || (C === 0 && d < td); return `<span class="dd ${d === td ? 'now' : ''} ${n ? (past ? 'od' : 'has') : ''}" ${n ? `title="${n} follow-up${n > 1 ? 's' : ''} due"` : ''}>${d}${n ? `<i>${n}</i>` : ''}</span>`; }));
+  return `<div class="ch"><h2>Follow-up calendar</h2><span class="sp"></span><button class="btn xs" data-act="dcal" data-v="-1" aria-label="Previous month">‹</button><b class="small" style="min-width:92px;text-align:center">${esc(m.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}</b><button class="btn xs" data-act="dcal" data-v="1" aria-label="Next month">›</button></div>
+   <div class="dcalg"><b>Mon</b><b>Tue</b><b>Wed</b><b>Thu</b><b>Fri</b><b>Sat</b><b>Sun</b>${cells.join('')}</div>
+   <div class="lgd row small" style="gap:12px;margin-top:8px"><span><i class="cdot has"></i>due</span><span><i class="cdot od"></i>overdue</span><span class="sp"></span><button class="lnk" data-go="/b/${b.id}/follow-ups">Open follow-ups</button></div>`;
+}
 function dash(b) {
   const D = UI.dash = UI.dash || { range: '30', src: '', ow: '', sh: '' }, now = Date.now(), t = sod(now);
   const from = D.range === 'today' ? t : D.range === '7' ? t - 6 * DAY : D.range === '30' ? t - 29 * DAY : D.range === '90' ? t - 89 * DAY : 0;
-  const all = rowsOf(b.id), rows = all.filter(r => (r.added || 0) >= from && (!D.src || srcGroup(r) === D.src) && (!D.ow || (D.ow === '-' ? !r.owner : r.owner === D.ow)) && (!D.sh || r.sheetId === D.sh));
+  const all = rowsOf(b.id), base = all.filter(r => (!D.src || srcGroup(r) === D.src) && (!D.ow || (D.ow === '-' ? !r.owner : r.owner === D.ow)) && (!D.sh || r.sheetId === D.sh)), rows = base.filter(r => (r.added || 0) >= from);
   const g = k => rows.filter(r => srcGroup(r) === k).length, st = k => rows.filter(r => r.status === k).length;
   const won = st('Won'), lost = st('Lost'), conv = rows.length ? Math.round(won / rows.length * 100) : 0;
   const pend = all.filter(r => r.followUp && !r.fuDone && (!D.ow || (D.ow === '-' ? !r.owner : r.owner === D.ow))).length, today = all.filter(r => r.added >= t).length;
-  const k = (l, v2, sub) => `<div class="kpi"><small>${l}</small><b>${v2}</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
-  const srcs = SRCG.filter(x => x[0]).map(([key, l]) => [l, g(key)]), mx = Math.max(1, ...srcs.map(x => x[1]));
-  const ppl = [...new Set(rows.map(r => r.owner))].map(id => { const rs = rows.filter(r => r.owner === id), w = rs.filter(r => r.status === 'Won').length; return { n: id ? uname(id) : 'Unassigned', a: rs.length, w, l: rs.filter(r => r.status === 'Lost').length, o: rs.filter(open_).length, fu: rs.filter(r => r.followUp && r.followUp < now).length, rate: rs.length ? Math.round(w / rs.length * 100) : 0 }; }).sort((a, c) => c.a - a.a);
+  const odue = all.filter(r => r.followUp && !r.fuDone && r.followUp < now && (!D.ow || (D.ow === '-' ? !r.owner : r.owner === D.ow))).length;
+  const B = dBuckets(D.range, base), cnt = f => B.map(x => base.filter(r => r.added >= x.s && r.added < x.e && f(r)).length);
+  const vAll = cnt(() => 1), vWon = cnt(r => r.status === 'Won'), vLost = cnt(r => r.status === 'Lost');
+  const srcV = k => cnt(r => srcGroup(r) === k);
+  const prev = from ? base.filter(r => r.added >= from - (t + DAY - from) && r.added < from).length : null;
+  const delta = prev === null ? '' : prev ? `<em class="${rows.length >= prev ? 'up' : 'dn'}">${rows.length >= prev ? '▲' : '▼'} ${Math.abs(Math.round((rows.length - prev) / prev * 100))}%</em>` : rows.length ? '<em class="up">▲ new</em>' : '';
+  const big = (l, v2, sub, v, c, extra = '') => `<div class="kpi kx"><small>${l}</small><div class="row" style="gap:6px;align-items:baseline"><b>${v2}</b>${extra}</div><span>${sub}</span>${spark(v, c)}</div>`;
+  const mini = (l, v2, c, sub) => `<div class="kpi km"><i style="background:${c}"></i><div><small>${l}</small><b>${v2}</b>${sub ? `<span>${sub}</span>` : ''}</div></div>`;
+  const srcs = SRCG.filter(x => x[0]).map(([key, l]) => [l, g(key), SRC_C[key]]);
+  const stats = [...new Set(rows.map(r => r.status || 'New'))].map((s, i) => [s, rows.filter(r => (r.status || 'New') === s).length, ST_C[s] || PAL[i % PAL.length]]).sort((a, c) => c[1] - a[1]);
+  const ppl = [...new Set(rows.map(r => r.owner))].map(id => { const rs = rows.filter(r => r.owner === id), w = rs.filter(r => r.status === 'Won').length; return { n: id ? uname(id) : 'Unassigned', a: rs.length, w, l: rs.filter(r => r.status === 'Lost').length, o: rs.filter(open_).length, fu: rs.filter(r => r.followUp && r.followUp < now).length, rate: rs.length ? Math.round(w / rs.length * 100) : 0 }; }).sort((a, c) => c.a - a.a), pmx = Math.max(1, ...ppl.map(p => p.a));
+  const fun = [['Leads added', rows.length], ['Contacted or further', rows.filter(r => r.status && r.status !== 'New').length], ['Interested or further', rows.filter(r => !['New', 'Contacted', 'Lost', 'Rejected', ''].includes(r.status || '')).length], ['Won', won]];
   const sel = (key, list, ph) => `<select class="sel sm" data-act="dashf" data-v="${key}"><option value="">${ph}</option>${list.map(([x, l]) => `<option value="${esc(x)}" ${D[key] === x ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-  return `<div class="card" style="margin-bottom:12px"><div class="ch" style="flex-wrap:wrap;gap:6px"><h2>Leads dashboard</h2><span class="sp"></span>
+  const rl = { today: 'today', 7: 'last 7 days', 30: 'last 30 days', 90: 'last 90 days', all: 'all time' }[D.range];
+  return `<div class="dsh"><div class="dbar"><h2>Leads dashboard</h2><span class="small muted">${esc(rl)}</span><span class="sp"></span>
     <select class="sel sm" data-act="dashf" data-v="range">${[['today', 'Today'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['all', 'All time']].map(([x, l]) => `<option value="${x}" ${D.range === x ? 'selected' : ''}>${l}</option>`).join('')}</select>
     ${sel('src', SRCG.filter(x => x[0]), 'All sources')}${canManage(b.id) ? sel('ow', [['-', 'Unassigned'], ...assignable(b.id).map(u => [u.id, u.name])], 'All POCs') : ''}${sel('sh', sheetsOf(b.id).map(x => [x.id, x.name]), 'All sheets')}</div>
-   <div class="kpis" style="margin:8px 0 0">${k('Total leads', num(rows.length), 'added in this period')}${k("Today's leads", num(today), 'added today, all sources')}${k('WhatsApp', num(g('wa')))}${k('Website & forms', num(g('web')))}${k('Excel / sheets', num(g('sheet')))}${k('Meta', num(g('meta')))}${k('New enquiries', num(st('New')))}${k('Interested', num(st('Interested')))}${k('Won', num(won), 'of the leads above')}${k('Lost', num(lost), 'of the leads above')}${k('Conversion', rows.length ? conv + '%' : '—', 'won ÷ leads added')}${k('Open follow-ups', num(pend), 'not marked done')}</div>
-   <div class="g2" style="margin-top:12px"><div><h3 class="small muted" style="margin:0 0 6px">Lead sources</h3>${srcs.map(([l, n]) => `<div class="srcbar"><span>${esc(l)}</span><i style="width:${n / mx * 100}%"></i><b>${n}</b></div>`).join('')}</div>
-    <div><h3 class="small muted" style="margin:0 0 6px">POC performance</h3><table class="t"><thead><tr><th>POC</th><th class="num">Leads</th><th class="num">Open</th><th class="num">Won</th><th class="num">Lost</th><th class="num">Overdue</th><th class="num" title="Won ÷ leads added">Conv.</th></tr></thead><tbody>${ppl.map(p2 => `<tr><td>${esc(p2.n)}</td><td class="num">${num(p2.a)}</td><td class="num">${num(p2.o)}</td><td class="num">${num(p2.w)}</td><td class="num">${num(p2.l)}</td><td class="num" ${p2.fu ? 'style="color:var(--red)"' : ''}>${num(p2.fu)}</td><td class="num">${p2.rate}%</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No leads in this period</td></tr>'}</tbody></table></div></div></div>`;
+   <div class="kpis kxs">${big('Total leads', num(rows.length), 'added in this period' + (prev !== null ? ' · vs previous' : ''), vAll, '#059669', delta)}${big("Today's leads", num(today), 'added today, all sources', vAll.slice(-7), '#10b981')}${big('Won', num(won), 'of the leads above', vWon, '#064e3b')}${big('Lost', num(lost), 'of the leads above', vLost, '#a7b8b0')}
+    <div class="kpi kx kr">${ring(conv, '#059669', rows.length ? conv + '%' : '—')}<div><small>Conversion</small><b>${rows.length ? conv + '%' : '—'}</b><span>won ÷ leads added</span></div></div>
+    <div class="kpi kx kr ${odue ? 'warn' : ''}">${ring(pend ? Math.round((pend - odue) / pend * 100) : 100, odue ? '#b45309' : '#059669', num(pend))}<div><small>Open follow-ups</small><b>${num(pend)}</b><span>not marked done · ${num(odue)} overdue</span></div></div></div>
+   <div class="kpis kms">${mini('WhatsApp', num(g('wa')), SRC_C.wa)}${mini('Website & forms', num(g('web')), SRC_C.web)}${mini('Excel / sheets', num(g('sheet')), SRC_C.sheet)}${mini('Meta', num(g('meta')), SRC_C.meta)}${mini('Added by hand', num(g('manual')), SRC_C.manual)}${mini('New enquiries', num(st('New')), ST_C.New)}${mini('Interested', num(st('Interested')), ST_C.Interested)}</div>
+   <div class="dg2"><div class="card"><div class="ch"><h2>Leads over time</h2><span class="sp"></span><div class="lgd row small" style="gap:10px"><span><i style="background:#059669"></i>Added</span><span><i style="background:#064e3b"></i>Won</span><span><i style="background:#a7b8b0"></i>Lost</span></div></div>
+     ${areaChart([{ n: 'Added', v: vAll, c: '#059669', id: 'a' }, { n: 'Won', v: vWon, c: '#064e3b', id: 'w' }, { n: 'Lost', v: vLost, c: '#a7b8b0', id: 'l' }], B)}</div>
+    <div class="card"><div class="ch"><h2>Lead sources</h2></div>${donut(srcs, num(rows.length), 'leads')}</div></div>
+   <div class="dg3"><div class="card"><div class="ch"><h2>Sources over time</h2></div>
+     <div class="stk2">${B.map((x, i) => { const tot = SRCG.filter(s => s[0]).reduce((a, s) => a + srcV(s[0])[i], 0), mx = Math.max(1, ...vAll); return `<div class="sc" title="${esc(x.l)}: ${tot}">${SRCG.filter(s => s[0]).map(([k, l]) => { const n = srcV(k)[i]; return n ? `<i style="height:${n / mx * 100}%;background:${SRC_C[k]}" title="${esc(x.l)} · ${esc(l)}: ${n}"></i>` : ''; }).join('')}</div>`; }).join('')}</div>
+     <div class="axis"><span>${esc(B[0] ? B[0].l : '')}</span><span>${esc(B.length ? B[B.length - 1].l : '')}</span></div></div>
+    <div class="card"><div class="ch"><h2>Lead status</h2></div>${stats.length ? donut(stats, num(rows.length), 'leads') : '<div class="empty">No leads in this period</div>'}</div>
+    <div class="card">${fuCal(b, all.filter(r => !D.ow || (D.ow === '-' ? !r.owner : r.owner === D.ow)))}</div></div>
+   <div class="dg2 r"><div class="card"><div class="ch"><h2>POC performance</h2></div><div class="scroll"><table class="t"><thead><tr><th>POC</th><th class="num">Leads</th><th class="num">Open</th><th class="num">Won</th><th class="num">Lost</th><th class="num">Overdue</th><th class="num" title="Won ÷ leads added">Conv.</th></tr></thead><tbody>${ppl.map(p2 => `<tr><td><div class="pn"><span class="av2">${esc((p2.n || '?').slice(0, 1).toUpperCase())}</span><div style="flex:1;min-width:0"><b>${esc(p2.n)}</b><div class="pb"><i style="width:${p2.a / pmx * 100}%"></i></div></div></div></td><td class="num">${num(p2.a)}</td><td class="num">${num(p2.o)}</td><td class="num">${num(p2.w)}</td><td class="num">${num(p2.l)}</td><td class="num" ${p2.fu ? 'style="color:var(--red)"' : ''}>${num(p2.fu)}</td><td class="num"><span class="pill ${p2.rate >= 30 ? 'ok' : p2.rate ? 'warn' : ''}">${p2.rate}%</span></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No leads in this period</td></tr>'}</tbody></table></div></div>
+    <div class="card"><div class="ch"><h2>Conversion funnel</h2></div><div class="fnl">${fun.map(([l, n], i) => `<div class="fr"><span>${esc(l)}</span><div><i style="width:${rows.length ? Math.max(n ? 3 : 0, n / rows.length * 100) : 0}%;background:${['#059669', '#10b981', '#34d399', '#064e3b'][i]}"></i></div><b>${num(n)}</b><small>${rows.length ? Math.round(n / rows.length * 100) : 0}%</small></div>`).join('')}</div></div></div></div>`;
 }
+A.dcal = el => { UI.dcal = (UI.dcal || 0) + (+el.dataset.v); render(); };
 
 /* ---------------- sync history & duplicates ---------------- */
 function vSyncs(b) {
