@@ -2143,6 +2143,30 @@ document.addEventListener('mouseup', e => {
   if (d.type === 'col') { if (d.moved && d.target != null) return moveColumn(d.ci, d.target); const last = UI.vrows.length - 1; if (last < 0) return; if (d.shift && UI.anchor) return selRange(0, UI.anchor.ci, last, d.ci); return selRange(0, d.ci, last, d.ci); }
   if (d.type === 'row') { if (d.moved && d.target != null && d.target >= 0) return moveRow(d.ri, d.target); const lastc = UI.dcols.length - 1; if (d.shift && UI.anchor) selRange(UI.anchor.ri, 0, d.ri, lastc); else selRange(d.ri, 0, d.ri, lastc); if (!(e.ctrlKey || e.metaKey)) UI.sel.clear(); rngRowIds().forEach(id => UI.sel.add(id)); const k = UI.curScope, R0 = UI.rng; softRender(); UI.rng = R0; paint(); return; }
 });
+/* v10.14 — auto-scroll the sheet box while dragging (move rows / columns, select cells / rows, fill) */
+(() => {
+  let mx = 0, my = 0, on = false;
+  const kinds = ['col', 'row', 'rowmove', 'rowsel', 'sel', 'fill'];
+  const step = () => {
+    if (!DR || !kinds.includes(DR.type)) { on = false; return; }
+    const w = $('.sheetwrap'); if (!w) { on = false; return; }
+    const R = w.getBoundingClientRect(), th = w.querySelector('thead'), hh = th ? th.offsetHeight : 54, E = 48;
+    const L = R.left + 46, T = R.top + hh; let dx = 0, dy = 0;
+    const sp = d => Math.min(40, Math.max(4, Math.round(d / 2)));
+    if (DR.type !== 'rowmove' && DR.type !== 'rowsel' && DR.type !== 'fill' && DR.type !== 'row') { if (mx > R.right - E) dx = sp(mx - (R.right - E)); else if (mx < L + E) dx = -sp(L + E - mx); }
+    if (DR.type !== 'col') { if (my > R.bottom - E) dy = sp(my - (R.bottom - E)); else if (my < T + E) dy = -sp(T + E - my); }
+    if (dx || dy) {
+      const x0 = w.scrollLeft, y0 = w.scrollTop; w.scrollLeft += dx; w.scrollTop += dy;
+      if (w.scrollLeft !== x0 || w.scrollTop !== y0) {
+        const px = Math.min(R.right - 8, Math.max(L + 4, mx)), py = DR.type === 'col' ? Math.min(T - 4, Math.max(R.top + 4, my)) : Math.min(R.bottom - 12, Math.max(T + 4, my));
+        const el = document.elementFromPoint(px, py);
+        if (el) { el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, clientX: px, clientY: py })); document.dispatchEvent(new MouseEvent('mousemove', { clientX: px, clientY: py })); }
+      }
+    }
+    requestAnimationFrame(step);
+  };
+  document.addEventListener('mousemove', e => { if (!e.isTrusted) return; mx = e.clientX; my = e.clientY; if (DR && kinds.includes(DR.type) && !on) { on = true; requestAnimationFrame(step); } });
+})();
 document.addEventListener('dblclick', e => {
   if (e.target.classList && e.target.classList.contains('rzr')) { const id = e.target.closest('tr').dataset.rid; api('POST', '/rows/cells', { changes: [{ id, patch: { h: null } }] }).then(r => { r.rows.forEach(putRow); redrawRow(id); }).catch(() => {}); }
 }, true);
