@@ -463,6 +463,8 @@ function gfilter(sc) {
   if (q) rows = rows.filter(r => [r.name, r.phone, r.email, r.notes, r.source, r.status, uname(r.owner), ...Object.values(r.data || {})].join(' ').toLowerCase().includes(q));
   const cols = gcols(sc), col = cols.find(c => c.k === g.sort);
   rows.sort((a, b) => { const x = sval(a, g.sort, col) ?? (g.sort === 'pos' ? a.added : null), y = sval(b, g.sort, col) ?? (g.sort === 'pos' ? b.added : null); if (x == null || x === '') return 1; if (y == null || y === '') return -1; return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * g.dir; });
+  const xfs = Object.keys(g).filter(x => x.startsWith('xf:') && Array.isArray(g[x]));
+  if (xfs.length) rows = rows.filter(r => xfs.every(x => { const c = cols.find(y => y.k === x.slice(3)); if (!c) return true; const vs = xfVals(r, c); return vs.some(v => g[x].includes(v)); }));
   const cfs = Object.keys(g).filter(x => x.startsWith('cf:') && g[x]);
   if (cfs.length) rows = rows.filter(r => cfs.every(x => { const c = cols.find(y => y.k === x.slice(3)); if (!c) return true; const val = rawVal(r, c), w = g[x]; const d = colDef(r, c); if (d && d.type === 'check') return w === '1' ? !!val : !val; const sv = String(val ?? '').trim(); return w === '-' ? !sv : (d && d.type === 'multi' ? sv.split(',').map(x => x.trim()).includes(w) : sv === w); }));
   UI.dups = {};
@@ -519,7 +521,7 @@ function grid(sc) {
    <tr class="hd"><th class="rnh" data-act="selallrows" data-g="${esc(k)}" title="Select all rows" aria-label="Select all rows">${allSel ? '✓' : ''}</th>${cols.map(c => {
      if (c.k === 'act' || c.k === 'color') return '<th></th>';
      const ren = single && m && (c.built || c.def);
-     return `<th class="hn" ${ren ? `data-ren="${esc(c.k)}" data-sid="${esc(sc.sid)}" title="Double-click to rename"` : ''}><span class="hl">${esc(c.l)}${c.req ? ' <span style="color:var(--red)" title="Required">*</span>' : ''}</span>${c.lock ? '<span class="lk" title="Locked by the business admin">🔒</span>' : ''}${g.sort === c.k ? `<span class="ar">${g.dir > 0 ? '↑' : '↓'}</span>` : ''}<button class="hm" data-act="colmenu" data-g="${esc(k)}" data-v="${esc(c.k)}" aria-label="Column menu">▾</button></th>`;
+     return `<th class="hn" ${ren ? `data-ren="${esc(c.k)}" data-sid="${esc(sc.sid)}" title="Double-click to rename"` : ''}><span class="hl">${esc(c.l)}${c.req ? ' <span style="color:var(--red)" title="Required">*</span>' : ''}</span>${c.lock ? '<span class="lk" title="Locked by the business admin">🔒</span>' : ''}${g.sort === c.k ? `<span class="ar">${g.dir > 0 ? '↑' : '↓'}</span>` : ''}<button class="hm ${Array.isArray(g['xf:' + c.k]) ? 'flt' : ''}" data-act="colfilt" data-g="${esc(k)}" data-v="${esc(c.k)}" aria-label="Filter and column menu" title="Filter">▾</button></th>`;
    }).join('')}</tr></thead>
    <tbody id="tb-${esc(k)}">${gbody(sc, rows, cols)}</tbody></table></div>
 
@@ -895,6 +897,21 @@ function redrawRow(id) {
   if (wasCur) { const td = document.querySelector(`.gs tr[data-rid="${CSS.escape(id)}"] td[data-k="${CSS.escape(wasCur)}"]`); if (td) selCell(td, true); }
   const k = UI.curScope, cn = k && document.getElementById('cnt-' + k); if (cn && UI.scopes[k]) cn.innerHTML = rowsInfo(UI.scopes[k]);
 }
+/* Excel-style column filter: tick the values to show, then optionally set one value for all shown rows */
+function xfVals(r, c) {
+  let v = c.k === 'owner' ? (r.owner ? uname(r.owner) : 'Unassigned') : c.k === 'source' ? String(r.source || '') : String(shownVal(r, c) ?? '');
+  if (c.k === 'added' || c.k === 'followUp' || c.k === 'closed') v = rawVal(r, c) ? fDs(rawVal(r, c)) : '';
+  const d = (c.k.startsWith('d:') || c.k.startsWith('x:')) ? colDef(r, c) : null;
+  if (d && d.type === 'multi') { const L = v.split(',').map(x => x.trim()).filter(Boolean); return L.length ? L : ['(Blanks)']; }
+  v = v.trim(); return [v || '(Blanks)'];
+}
+function xfOptions(sc, c) {
+  if (c.k === 'status') return STATUSES; if (c.k === 'priority') return PRIOS; if (c.k === 'source') return SOURCES;
+  if (c.k === 'owner') return ['Unassigned', ...assignable(sc.bid).map(u => u.name)];
+  const d = c.def || (c.k.startsWith('x:') ? scopeSheets(sc).flatMap(s2 => s2.columns).find(x => x.name.trim().toLowerCase() === c.k.slice(2)) : null);
+  if (d && ['select', 'multi'].includes(d.type)) return d.options || []; if (d && d.type === 'yesno') return ['Yes', 'No'];
+  return [];
+}
 function popMenu(anchor, html) {
   closePop(); const d = document.createElement('div'); d.className = 'pop'; d.innerHTML = html; document.body.append(d);
   const a = anchor.getBoundingClientRect(), w = d.offsetWidth, h = d.offsetHeight;
@@ -1187,7 +1204,23 @@ function report(b) {
   const srcList = [...new Set([...SOURCES, ...[...added, ...won, ...lost].map(SRCK)])].map(s => ({ id: s, name: s }));
   const rate = won.length + lost.length ? Math.round(won.length / (won.length + lost.length) * 100) + '%' : '—';
   return { from, to, label, added, won, lost, act, spend, ecost, rev, rate, emailAdded: added.filter(r => r.source === 'Email').length, metaAdded: added.filter(r => r.source === 'Meta Ads').length,
-    byP: grp(canWork(b.id) ? [...assignable(b.id).map(u => ({ id: u.id, name: u.name, keep: 1 })), { id: '', name: 'Unassigned', keep: 1 }] : [{ id: S.me.id, name: S.me.name, keep: 1 }], OWN), byS: grp(sheetsOf(b.id).map(s => ({ id: s.id, name: s.name + ' · ' + s.category, keep: 1 })), r => r.sheetId), bySrc: grp(srcList, SRCK) };
+    byP: grp(canWork(b.id) ? [...assignable(b.id).map(u => ({ id: u.id, name: u.name, keep: 1 })), { id: '', name: 'Unassigned', keep: 1 }] : [{ id: S.me.id, name: S.me.name, keep: 1 }], OWN), byS: grp(sheetsOf(b.id).map(s => ({ id: s.id, name: s.name, keep: 1 })), r => r.sheetId), bySrc: grp(srcList, SRCK) };
+}
+// report grouped by any column (Business by default): one row per value, counts follow the period and POC filter
+function repByCol(b, Rp, tbl) {
+  const u = UI.rep, mc = mcolsOf(b.id), fx = f => mc.find(x => x.fx === f);
+  const opts = [];
+  if (fx('business')) opts.push(['m:' + fx('business').id, fx('business').name]);
+  if (fx('category')) opts.push(['m:' + fx('category').id, fx('category').name]);
+  opts.push(['status', 'Status'], ['priority', 'Priority'], ['source', 'Source']);
+  mc.filter(x => !x.fx).forEach(x => opts.push(['m:' + x.id, x.name]));
+  const seen = new Set(opts.map(o => o[1].toLowerCase())); sheetsOf(b.id).forEach(sh => sh.columns.forEach(c => { const n = c.name.trim(); if (n && !seen.has(n.toLowerCase())) { seen.add(n.toLowerCase()); opts.push(['x:' + n.toLowerCase(), n + ' (sheet column)']); } }));
+  const by = opts.some(o => o[0] === u.by) ? u.by : (opts[0] || [''])[0], lab = (opts.find(o => o[0] === by) || ['', ''])[1].replace(/ \(sheet column\)$/, '');
+  const val = r => { let v; if (by.startsWith('m:')) v = (r.m || {})[by.slice(2)]; else if (by.startsWith('x:')) { const sh = SH(r.sheetId), c = sh && sh.columns.find(c2 => c2.name.trim().toLowerCase() === by.slice(2)); v = c ? (r.data || {})[c.id] : ''; } else v = r[by]; v = String(v ?? '').trim(); return v || '(empty)'; };
+  const all = [...new Set([...Rp.added, ...Rp.won, ...Rp.lost].map(val))];
+  const rows = all.map(n => { const f = r => val(r) === n, w = Rp.won.filter(f), l = Rp.lost.filter(f).length; return { name: n, a: Rp.added.filter(f).length, w: w.length, l, rev: sum(w, r => r.price), rate: w.length + l ? Math.round(w.length / (w.length + l) * 100) + '%' : '—' }; })
+    .sort((a, c) => (a.name === '(empty)') - (c.name === '(empty)') || c.a - a.a || c.w - a.w);
+  return `<div class="card p0" style="margin-top:12px"><div class="ch" style="padding:12px 14px 4px;gap:8px;flex-wrap:wrap"><h2>By ${esc(lab)}</h2><span class="muted small">${rows.filter(x => x.name !== '(empty)').length} different values</span><span class="sp"></span><label class="small muted row" style="gap:6px">Group by column<select class="sel sm" data-act="rf" data-v="by">${opts.map(([k, l]) => `<option value="${esc(k)}" ${k === by ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></div><div class="scroll" style="max-height:420px;overflow:auto">${tbl(rows, lab)}</div></div>`;
 }
 function vRep(b) {
   const Rp = report(b), u = UI.rep, cur = b.currency;
@@ -1200,8 +1233,9 @@ function vRep(b) {
   <div class="kpis"><div class="kpi"><small>${esc(Rp.label)} · records added</small><b>${num(Rp.added.length)}</b><span>${esc(fDs(Rp.from) || 'start')} – ${esc(fDs(Rp.to))}</span></div><div class="kpi"><small>Won · by closing date</small><b>${num(Rp.won.length)}</b><span>${num(Rp.lost.length)} lost · win rate ${Rp.rate}</span></div><div class="kpi"><small>Revenue</small><b>${money(Rp.rev, cur)}</b><span>sale price of won deals</span></div>
    <div class="kpi"><small>Meta spend</small><b>${money(Rp.spend, cur)}</b><span>${Rp.metaAdded ? money(Rp.spend / Rp.metaAdded, cur) + ' per Meta lead' : 'no Meta leads'}</span></div><div class="kpi"><small>Email marketing cost</small><b>${money(Rp.ecost, cur)}</b><span>${Rp.emailAdded} email leads in CRM</span></div><div class="kpi"><small>Revenue ÷ marketing cost</small><b>${Rp.spend + Rp.ecost ? (Rp.rev / (Rp.spend + Rp.ecost)).toFixed(2) + '×' : '—'}</b><span>revenue ÷ (Meta + email cost) — not profit ROI</span></div></div>
   <div class="g2"><div class="card p0"><h2 style="padding:12px 14px 4px">By person</h2><div class="scroll">${tbl(Rp.byP, 'Person')}</div></div><div class="card p0"><h2 style="padding:12px 14px 4px">By sheet</h2><div class="scroll">${tbl(Rp.byS, 'Sheet')}</div></div></div>
+  ${repByCol(b, Rp, tbl)}
   <div class="g2" style="margin-top:12px"><div class="card p0"><h2 style="padding:12px 14px 4px">By source</h2><div class="scroll">${tbl(Rp.bySrc, 'Source')}</div></div>
-   <div class="card p0"><h2 style="padding:12px 14px 4px">Records in this period <span class="muted">${Rp.act.length}</span></h2><div class="scroll" style="max-height:330px;overflow:auto"><table class="t stk"><thead><tr><th>Name</th><th>Status</th><th>POC</th><th>Added</th><th>Closed</th><th class="num">Price</th></tr></thead><tbody>${Rp.act.slice(0, 200).map(r => `<tr style="cursor:pointer" data-act="open" data-id="${r.id}"><td><b>${esc(r.name)}</b></td><td class="st-${esc(r.status.split(' ')[0])} b">${esc(r.status)}</td><td>${esc(uname(r.owner))}</td><td class="nowrap">${esc(fD(r.added))}</td><td class="nowrap">${esc(fD(r.closed))}</td><td class="num">${r.price != null ? money(r.price, cur) : ''}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">No activity</div></td></tr>'}</tbody></table></div></div></div>`;
+   <div class="card p0"><h2 style="padding:12px 14px 4px">Records in this period <span class="muted">${Rp.act.length}</span></h2><div class="scroll" style="max-height:330px;overflow:auto"><table class="t stk"><thead><tr><th>Name</th><th>Status</th><th>POC</th><th>Added</th><th>Closed</th><th class="num">Price</th></tr></thead><tbody>${Rp.act.slice(0, 200).map(r => `<tr style="cursor:pointer" data-act="open" data-id="${r.id}"><td><b>${esc(r.name || rowPhone(r) || '(no name)')}</b></td><td class="st-${esc(r.status.split(' ')[0])} b">${esc(r.status)}</td><td>${esc(uname(r.owner))}</td><td class="nowrap">${esc(fD(r.added))}</td><td class="nowrap">${esc(fD(r.closed))}</td><td class="num">${r.price != null ? money(r.price, cur) : ''}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">No activity</div></td></tr>'}</tbody></table></div></div></div>`;
 }
 function repCsv(b) { const Rp = report(b); return `Report,${csvq(b.name)},${csvq(Rp.label)},${csvq(fD(Rp.from))},${csvq(fD(Rp.to))}\r\nRecords added,${Rp.added.length}\r\nWon,${Rp.won.length}\r\nLost,${Rp.lost.length}\r\nRevenue,${Rp.rev}\r\nMeta spend,${Rp.spend}\r\nEmail cost,${Rp.ecost}\r\n\r\n` + toCsv(['Person', 'Added', 'Won', 'Lost', 'Win rate', 'Revenue'], Rp.byP.map(x => [x.name, x.a, x.w, x.l, x.rate, x.rev])) + '\r\n\r\n' + toCsv(['Sheet', 'Added', 'Won', 'Lost', 'Win rate', 'Revenue'], Rp.byS.map(x => [x.name, x.a, x.w, x.l, x.rate, x.rev])) + '\r\n\r\n' + toCsv(['Source', 'Added', 'Won', 'Lost', 'Win rate', 'Revenue'], Rp.bySrc.map(x => [x.name, x.a, x.w, x.l, x.rate, x.rev])) + '\r\n\r\n' + rowsCsv(Rp.act); }
 
@@ -1955,7 +1989,7 @@ document.addEventListener('click', e => {
   if (UI.menu && !e.target.closest('.menu') && !(el && el.dataset.act === 'menu')) { UI.menu = null; if (!el && !goEl) return render(); }
   if (e.target === $('#modal')) return closeModal();
   if (el && el.tagName === 'INPUT') { if (['selrow', 'selall', 'wasel', 'chk', 'webon'].includes(el.dataset.act)) A[el.dataset.act](el); return; }
-  if (el && el.closest('.pop') && el.dataset.act !== 'mpsave') { closePop(); }
+  if (el && el.closest('.pop') && el.dataset.act !== 'mpsave' && !el.dataset.keep) { closePop(); }
   if (el && A[el.dataset.act]) { if (el.tagName === 'A' && el.dataset.act !== 'gsave') e.preventDefault(); if (el.classList.contains('tm')) { e.preventDefault(); e.stopPropagation(); } A[el.dataset.act](el); return; }
   if (goEl) { e.preventDefault(); if (!$('#modal').hidden) closeModal(); UI.menu = null; go(goEl.dataset.go); }
 });
@@ -4059,6 +4093,34 @@ A.spins = el => { closePop(); const sc = UI.scopes[UI.curScope]; if (!sc || sc.s
 A.spclr = () => { closePop(); const rows = selRows().filter(r => canEdit(r)); const cols = (UI.dcols || []).filter(c => !['act', 'color', 'added', 'status', 'priority', 'owner', 'source', 'sheet', 'business', 'category', 'wa', 'waAt'].includes(c.k) && !V8K[c.k]);
   const ch = []; rows.forEach(r => cols.forEach(c => ch.push({ r, c, val: '' }))); applyChanges(ch, `clear ${rows.length} rows`).then(n => toast(`Cleared ${rows.length} row${rows.length > 1 ? 's' : ''} (rows kept)`)); };
 
+A.colfilt = el => { const k = el.dataset.v, g = el.dataset.g, sc = UI.scopes[g], c = UI.cols[k]; if (!sc || !c) return A.colmenu(el);
+  UI.xfEl = el; const G = gs(g), cur = G['xf:' + k];
+  const others = { ...G }; delete others['xf:' + k]; UI.grid[g] = others; let base; try { base = gfilter(sc); } finally { UI.grid[g] = G; }
+  const cnt = new Map(); base.forEach(r => xfVals(r, c).forEach(v => cnt.set(v, (cnt.get(v) || 0) + 1)));
+  xfOptions(sc, c).forEach(o => { if (!cnt.has(o)) cnt.set(o, 0); });
+  const vals = [...cnt.keys()].sort((a, b) => (a === '(Blanks)') - (b === '(Blanks)') || String(a).localeCompare(String(b), undefined, { numeric: true }));
+  const on = v => !cur || cur.includes(v), shown = gfilter(sc).length;
+  const opts = xfOptions(sc, c), editable = !['added', 'sheet', 'category', 'business', 'wa', 'waAt', 'act', 'color'].includes(k) && !V8K[k] && !isViewer();
+  const setter = editable ? `<div class="xfset"><div class="small muted">Set all <b>${shown}</b> shown row${shown === 1 ? '' : 's'} to</div><div class="row" style="gap:6px">${opts.length ? `<select class="sel sm" id="xfV">${opts.map(o => `<option>${esc(o)}</option>`).join('')}</select>` : `<input class="inp sm" id="xfV" placeholder="Type a value">`}<button class="btn sm" data-act="xfset" data-keep="1" data-g="${esc(g)}" data-v="${esc(k)}">Set</button></div></div>` : '';
+  popMenu(el, `<div class="xf"><div class="xfh"><button class="mi" data-act="sortc" data-g="${esc(g)}" data-v="${esc(k)}" data-d="1">Sort A → Z</button><button class="mi" data-act="sortc" data-g="${esc(g)}" data-v="${esc(k)}" data-d="-1">Sort Z → A</button></div>
+    <div class="xfb"><div class="mh small muted">Filter ${esc(c.l || '')}</div><input class="inp sm" id="xfQ" placeholder="Search values…" autocomplete="off">
+    <label class="xfi xfall"><input type="checkbox" id="xfAll" ${!cur ? 'checked' : ''}><b>Select all</b><span>${base.length}</span></label>
+    <div class="xfl">${vals.map(v => `<label class="xfi" data-t="${esc(String(v).toLowerCase())}"><input type="checkbox" class="xfc" value="${esc(v)}" ${on(v) ? 'checked' : ''}><span class="xn">${esc(v)}</span><span>${cnt.get(v)}</span></label>`).join('') || '<div class="small muted" style="padding:6px">No values</div>'}</div>
+    <div class="row" style="gap:6px;margin-top:8px"><button class="btn sm pri" data-act="xfapply" data-keep="1" data-g="${esc(g)}" data-v="${esc(k)}">Apply</button>${cur ? `<button class="btn sm" data-act="xfclear" data-g="${esc(g)}" data-v="${esc(k)}">Clear filter</button>` : ''}</div></div>
+    ${setter}<div class="xfh"><button class="mi" data-act="xfmore" data-keep="1">More column options…</button></div></div>`);
+  setTimeout(() => { const q = $('#xfQ'); if (q) q.focus(); }, 0); };
+A.xfapply = el => { const g = gs(el.dataset.g), k = el.dataset.v, all = $$('.pop .xfc'), on = all.filter(x => x.checked).map(x => x.value); closePop();
+  if (on.length === all.length && !$('#xfQ')?.value) delete g['xf:' + k]; else g['xf:' + k] = on; UI.rng = null; UI.sel.clear(); softRender(); toast(g['xf:' + k] ? `Filter on — ${gfilter(UI.scopes[el.dataset.g]).length} rows shown` : 'Filter cleared'); };
+A.xfclear = el => { delete gs(el.dataset.g)['xf:' + el.dataset.v]; UI.rng = null; softRender(); toast('Filter cleared'); };
+A.xfmore = () => { closePop(); if (UI.xfEl && document.body.contains(UI.xfEl)) A.colmenu(UI.xfEl); };
+A.xfset = el => { const g = el.dataset.g, k = el.dataset.v, sc = UI.scopes[g], c = UI.cols[k], inp = $('#xfV'), val0 = inp ? inp.value : ''; closePop(); if (!sc || !c) return;
+  const rows = gfilter(sc).filter(r => canEdit(r)); if (!rows.length) return toast('No rows you can edit here', '', 1);
+  let val = val0; if (k === 'owner') { const u2 = assignable(sc.bid).find(x => x.name === val0); val = u2 ? u2.id : ''; }
+  const d = c.def; if (d && d.type === 'yesno') val = val0;
+  confirmBox(`Set ${rows.length} row${rows.length > 1 ? 's' : ''}?`, `${c.l} → “${val0 || '(empty)'}” for every row shown by your filter. Ctrl+Z undoes it.`, 'xfsetgo', { g, v: k }); UI.xfPend = { ids: rows.map(r => r.id), val }; };
+A.xfsetgo = el => run(async () => { closeModal(); const P = UI.xfPend, c = UI.cols[el.dataset.v]; if (!P || !c) return; const n = await applyChanges(P.ids.map(id => ({ r: RW(id), c, val: P.val })), 'set ' + (c.l || c.k) + ' for ' + P.ids.length + ' rows'); softRender(); toast(`${n} rows updated`); });
+document.addEventListener('input', e => { if (e.target.id !== 'xfQ') return; const q = e.target.value.trim().toLowerCase(); $$('.pop .xfl .xfi').forEach(l => { l.hidden = q && !l.dataset.t.includes(q); }); });
+document.addEventListener('change', e => { if (e.target.id === 'xfAll') { $$('.pop .xfl .xfi:not([hidden]) .xfc').forEach(x => { x.checked = e.target.checked; }); } else if (e.target.classList && e.target.classList.contains('xfc')) { const a = $$('.pop .xfc'); const all = $('#xfAll'); if (all) all.checked = a.every(x => x.checked); } });
 window.__crm = { get S() { return S; }, get UI() { return UI; }, open: id => detail(id), render: () => render() };
 boot();
 })();
