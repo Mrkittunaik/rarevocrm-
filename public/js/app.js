@@ -420,6 +420,14 @@ function gcols(sc) {
   if (one && one.order && one.order.length) { const idx = k => { const i = one.order.indexOf(k); return i < 0 ? 999 : i; }; const fixed = c.filter(x => x.k === 'color'), rest = c.filter(x => x.k !== 'color'); rest.sort((a, b) => idx(a.k) - idx(b.k)); c.length = 0; c.push(...fixed, ...rest); }
   { let po = null; try { po = JSON.parse(localStorage.getItem('rarevo-colord-' + sk(sc)) || 'null'); } catch (e) {} if (Array.isArray(po) && po.length) { const idx = k => { const i = po.indexOf(k); return i < 0 ? 999 : i; }; const fixed = c.filter(x => x.k === 'color'), rest = c.filter(x => x.k !== 'color'); rest.sort((a, b) => idx(a.k) - idx(b.k)); c.length = 0; c.push(...fixed, ...rest); } }
   c.push({ k: 'act', l: '', w: 118 });
+  if (sc.sid === 'master' && sc.bid) { // fixed master layout: Date, Name, Phone, Business, Category, Assignee, Status, Source, Priority, Next follow-up, Notes
+    const fx = f => { const m = mcolsOf(sc.bid).find(x => x.fx === f); return m ? 'm:' + m.id : ''; };
+    const FX = [fx('date'), 'name', 'phone', fx('business'), fx('category'), 'owner', 'status', 'source', 'priority', 'followUp', 'notes'].filter(Boolean);
+    c.forEach(x => { if (FX.includes(x.k)) x.fixed = true; });
+    let po = null; try { po = JSON.parse(localStorage.getItem('rarevo-colord-' + sk(sc)) || 'null'); } catch (e) {}
+    if (!(Array.isArray(po) && po.length)) { const idx = k => { const i = FX.indexOf(k); return i < 0 ? 100 : i; }; const fixed = c.filter(x => x.k === 'color'), act = c.filter(x => x.k === 'act'), rest = c.filter(x => x.k !== 'color' && x.k !== 'act'); rest.sort((a, b) => idx(a.k) - idx(b.k)); c = [...fixed, ...rest, ...act]; }
+    const g0 = gs(sk(sc)); if (!g0.hc) g0.hc = ['email', 'added', 'closed', 'price', 'budget', 'sheet', 'category', 'business', 'wa', 'waAt', ...Object.keys(V8K)].filter(k => c.some(x => x.k === k));
+  }
   { const hc = (UI.grid[sk(sc)] || {}).hc; if (hc && hc.length) c = c.filter(x => !hc.includes(x.k)); }
   if (one && one.myCols && one.myCols.hide.length) c = c.filter(x => !one.myCols.hide.includes(x.k));
   // master sheet: a column the admin hid for this person on EVERY sheet in view is not shown at all (not just blank cells)
@@ -1851,7 +1859,7 @@ const A = {
     run(async () => { putBiz(await api('PUT', '/businesses/' + el.dataset.id, { colorLabels: labels, colorHex: hex })); closeModal(); render(); }, 'Colour labels saved'); },
   waselall: el => { const sc = UI.scopes[el.dataset.g]; gfilter(sc).forEach(r => UI.sel.add(r.id)); softRender(); },
   mhide: el => { closePop(); const g = gs(el.dataset.g); g.hc = [...new Set([...(g.hc || []), el.dataset.v])]; UI.rng = null; softRender(); toast('Column hidden', 'Right-click any column letter → Show hidden columns'); },
-  mshow: el => { closePop(); gs(el.dataset.g).hc = []; softRender(); },
+  mshow: el => { closePop(); gs(el.dataset.g).hc = []; softRender(); toast('All columns shown'); },
   showall: el => { gs(el.dataset.g).limit = 1e9; softRender(); },
   webon: el => run(async () => { putBiz(await api('PUT', `/businesses/${el.dataset.id}/web`, { enabled: el.checked })); render(); }, 'Saved'),
   newkey: el => confirmBox('Create a new website key?', 'The old key stops working. Update the code on the website / the WordPress plugin with the new key.', 'donewkey', { id: el.dataset.id }),
@@ -3929,12 +3937,12 @@ A.mcaddgo = el => { const bid = el.dataset.id, name = v('mcN').trim(); if (!name
     const nc = r.masterCols.find(x => !prev.some(y => y.id === x.id));
     if (nc && UI.src.step === 'shmap' && UI.shm && UI.shm.arm) shConnect(UI.shm.arm, 'm:' + nc.id); else if (nc && UI.src.step === 'map' && UI.src.arm) await srcConnect(UI.src.arm, 'm:' + nc.id); else render(); }, `Master column “${name}” added`); };
 A.mcmanage = el => { closePop(); const bid = el.dataset.id; UI.mcEdit = mcolsOf(bid).map(x => ({ ...x }));
-  const draw = () => `${UI.mcEdit.map((c, i) => `<div class="row" style="gap:6px;margin-bottom:6px"><input class="inp mcn" data-i="${i}" value="${esc(c.name)}"><select class="sel sm mct" data-i="${i}">${['text', 'number', 'date'].map(t => `<option ${c.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select><button class="btn xs danger" data-act="mcdel" data-i="${i}" aria-label="Delete">✕</button></div>`).join('') || '<p class="hint">No master columns yet.</p>'}`;
+  const draw = () => `${UI.mcEdit.map((c, i) => `<div class="row" style="gap:6px;margin-bottom:6px"><input class="inp mcn" data-i="${i}" value="${esc(c.name)}"><select class="sel sm mct" data-i="${i}">${['text', 'number', 'date'].map(t => `<option ${c.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select>${c.fx ? '<span class="pill ok" title="Fixed column — rename or move it, it cannot be deleted">Fixed</span>' : `<button class="btn xs danger" data-act="mcdel" data-i="${i}" aria-label="Delete">✕</button>`}</div>`).join('') || '<p class="hint">No master columns yet.</p>'}`;
   modal('Master columns', `<p class="hint" style="margin-top:0">The fixed columns (Name, Phone, Email, Status…) are always there. These are your own extra master columns. Deleting one removes it from every sheet's connections.</p><div id="mcList">${draw()}</div><button class="btn sm" data-act="mcnew">＋ Add</button>`,
    `<button class="btn" data-act="close">Cancel</button><button class="btn pri" data-act="mcsave" data-id="${bid}">Save</button>`); UI.mcDraw = draw; };
 const mcKeep = () => { $$('.mcn').forEach(x => { UI.mcEdit[+x.dataset.i].name = x.value; }); $$('.mct').forEach(x => { UI.mcEdit[+x.dataset.i].type = x.value; }); };
 A.mcnew = () => { mcKeep(); UI.mcEdit.push({ name: '', type: 'text' }); $('#mcList').innerHTML = UI.mcDraw(); };
-A.mcdel = el => { mcKeep(); UI.mcEdit.splice(+el.dataset.i, 1); $('#mcList').innerHTML = UI.mcDraw(); };
+A.mcdel = el => { mcKeep(); if (UI.mcEdit[+el.dataset.i].fx) return toast('Fixed columns cannot be deleted', '', 1); UI.mcEdit.splice(+el.dataset.i, 1); $('#mcList').innerHTML = UI.mcDraw(); };
 A.mcsave = el => { mcKeep(); const bid = el.dataset.id; run(async () => { const r = await api('PUT', `/businesses/${bid}/master-cols`, { cols: UI.mcEdit.filter(x => x.name.trim()) }); B(bid).masterCols = r.masterCols; closeModal(); render(); }, 'Master columns saved'); };
 
 
@@ -4051,6 +4059,6 @@ A.spins = el => { closePop(); const sc = UI.scopes[UI.curScope]; if (!sc || sc.s
 A.spclr = () => { closePop(); const rows = selRows().filter(r => canEdit(r)); const cols = (UI.dcols || []).filter(c => !['act', 'color', 'added', 'status', 'priority', 'owner', 'source', 'sheet', 'business', 'category', 'wa', 'waAt'].includes(c.k) && !V8K[c.k]);
   const ch = []; rows.forEach(r => cols.forEach(c => ch.push({ r, c, val: '' }))); applyChanges(ch, `clear ${rows.length} rows`).then(n => toast(`Cleared ${rows.length} row${rows.length > 1 ? 's' : ''} (rows kept)`)); };
 
-window.__crm = { get S() { return S; }, get UI() { return UI; }, open: id => detail(id) };
+window.__crm = { get S() { return S; }, get UI() { return UI; }, open: id => detail(id), render: () => render() };
 boot();
 })();
