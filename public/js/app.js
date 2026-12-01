@@ -419,7 +419,7 @@ function gcols(sc) {
   if (sc.sid === 'master' || (one && one.source === 'whatsapp')) c.push({ k: 'wa', l: 'Last WhatsApp', w: W('wa', 220) }, { k: 'waAt', l: 'Last chat', w: W('waAt', 140) });
   if (one && one.order && one.order.length) { const idx = k => { const i = one.order.indexOf(k); return i < 0 ? 999 : i; }; const fixed = c.filter(x => x.k === 'color'), rest = c.filter(x => x.k !== 'color'); rest.sort((a, b) => idx(a.k) - idx(b.k)); c.length = 0; c.push(...fixed, ...rest); }
   { let po = null; try { po = JSON.parse(localStorage.getItem('rarevo-colord-' + sk(sc)) || 'null'); } catch (e) {} if (Array.isArray(po) && po.length) { const idx = k => { const i = po.indexOf(k); return i < 0 ? 999 : i; }; const fixed = c.filter(x => x.k === 'color'), rest = c.filter(x => x.k !== 'color'); rest.sort((a, b) => idx(a.k) - idx(b.k)); c.length = 0; c.push(...fixed, ...rest); } }
-  c.push({ k: 'act', l: '', w: 104 });
+  c.push({ k: 'act', l: '', w: 118 });
   { const hc = (UI.grid[sk(sc)] || {}).hc; if (hc && hc.length) c = c.filter(x => !hc.includes(x.k)); }
   if (one && one.myCols && one.myCols.hide.length) c = c.filter(x => !one.myCols.hide.includes(x.k));
   // master sheet: a column the admin hid for this person on EVERY sheet in view is not shown at all (not just blank cells)
@@ -623,7 +623,7 @@ function cellHtml(r, c) {
   const xs = (fm.bg ? `background:${fm.bg};` : '') + (fm.fg ? `color:${fm.fg};` : '');
   const base = `class="c t-${t}${c.k === 'name' || fm.b ? ' bold' : ''}${fm.i ? ' ital' : ''}${fm.u ? ' und' : ''}${fm.a ? ' al-' + fm.a : ''}${fm.c ? ' tc-' + fm.c : ''}${c.k === 'followUp' && r.followUp && r.followUp < Date.now() ? ' over' : ''}" data-k="${esc(c.k)}" data-c="${c.letter || ''}"${ed ? '' : ' data-ro="1"'}${xs ? ` style="${xs}"` : ''}`;
   if (c.k === 'color') return `<td class="c cc" data-k="color" data-ro="1"><button class="cbtn" data-act="color" data-id="${r.id}" ${canEdit(r) && !isViewer() ? '' : 'disabled'} title="${esc(labelsOf(r.businessId)[r.color] || 'No colour')} — click to change"><i class="cd" ${r.color ? `style="--c:var(--c-${r.color})"` : ''}></i></button></td>`;
-  if (c.k === 'act') return `<td class="c ca" data-k="act" data-ro="1"><div class="acts">${r.phone ? `<button class="btn xs ghost" data-act="chat" data-id="${r.id}" title="WhatsApp" aria-label="WhatsApp">${ic('wa')}</button>` : ''}<button class="btn xs ghost" data-act="meet" data-id="${r.id}" title="Google Calendar meeting" aria-label="Meeting">${ic('cal')}</button>${r.followUp && canEdit(r) ? `<button class="btn xs ghost" data-act="snooze" data-id="${r.id}" title="Snooze / reschedule follow-up" aria-label="Snooze">${ic('clock')}</button>` : ''}<button class="btn xs ghost" data-act="open" data-id="${r.id}">Open</button></div></td>`;
+  if (c.k === 'act') { const ph = rowPhone(r); return `<td class="c ca" data-k="act" data-ro="1"><div class="acts"><button class="abtn wa ${ph ? '' : 'off'}" data-act="chat" data-id="${r.id}" title="${ph ? 'WhatsApp ' + esc(ph) : 'No phone number in this row'}" aria-label="WhatsApp">${ic('wa')}</button><button class="abtn" data-act="meet" data-id="${r.id}" title="Meeting / calendar" aria-label="Meeting">${ic('cal')}</button><button class="abtn op" data-act="open" data-id="${r.id}" title="Open record" aria-label="Open record">Open</button></div></td>`; }
   if ((c.k.startsWith('d:') || c.k.startsWith('x:')) && !colDef(r, c)) return `<td class="c" data-k="${esc(c.k)}" data-c="${c.letter || ''}" data-ro="1"><span class="muted">—</span></td>`;
   const v = shownVal(r, c), cvv = !['select', 'check', 'ro'].includes(t) && cvOf(r, c);
   if (cvv) { const ops = cvOpts(cvv), vs = cvv.type === 'multi' ? String(v || '').split(',').map(x => x.trim()).filter(Boolean) : (v ? [String(v)] : []);
@@ -1484,10 +1484,19 @@ function doneModal(id) {
    <label class="f">Sale price (if won)<input class="inp" type="number" id="dP" value="${r.price ?? ''}"></label><label class="f full">What happened?<textarea class="inp" id="dN" placeholder="Spoke to client, sending quote…"></textarea></label></div>`,
     `<button class="btn" data-act="close">Cancel</button><button class="btn pri" data-act="savedone" data-id="${r.id}">Save</button>`);
 }
+// find a phone number for a row: the Phone column first, then any cell that looks like a phone number
+function rowPhone(r) {
+  if (!r) return '';
+  const ok = v => { const d = String(v ?? '').replace(/\D/g, ''); return d.length >= 10 && d.length <= 13 && !/^20\d\d[01]\d[0-3]\d$/.test(d) ? String(v).trim() : ''; };
+  if (ok(r.phone)) return ok(r.phone);
+  for (const v of [...Object.values(r.data || {}), ...Object.values(r.m || {})]) { if (typeof v !== 'string' && typeof v !== 'number') continue; const x = ok(v); if (x && !/[a-z@]/i.test(String(v))) return x; }
+  return '';
+}
 function chat(id) {
-  const r = RW(id); if (!r) return; const b = B(r.businessId);
-  if (b && b.rarevo && b.rarevo.status !== 'error') return waChat(b.id, r.phone, r.name);
-  window.open('https://wa.me/' + (digits(r.phone).length === 10 ? '91' + digits(r.phone) : String(r.phone).replace(/\D/g, '')), '_blank', 'noopener');
+  const r = RW(id); if (!r) return; const ph = rowPhone(r); if (!ph) return toast('No phone number found in this row — type one in the Phone column', '', 1);
+  const b = B(r.businessId);
+  if (b && b.rarevo && b.rarevo.status !== 'error') return waChat(b.id, ph, r.name);
+  window.open('https://wa.me/' + (digits(ph).length === 10 ? '91' + digits(ph) : String(ph).replace(/\D/g, '')), '_blank', 'noopener');
 }
 
 /* ---------------- reminders ---------------- */
