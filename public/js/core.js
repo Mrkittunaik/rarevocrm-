@@ -108,7 +108,7 @@
       if (o.log) o.log = undefined;
       return o;
     }
-    const canAssignTo = (bid, uidv) => !uidv || (() => { const t = userById(uidv); return !!t && (t.role === 'super' || !t.businessId || t.businessId === bid); })();
+    const canAssignTo = (bid, uidv) => !uidv || (() => { const t = userById(uidv); return !!t && t.role !== 'viewer' && (t.role === 'super' || !t.businessId || t.businessId === bid); })();
 
     const pubUser = u => ({ id: u.id, name: u.name, username: u.username || '', email: u.email || '', phone: u.phone || '', role: u.role, businessId: u.businessId || '', createdAt: u.createdAt, lastLogin: u.lastLogin || null, mustChange: !!u.mustChange, disabled: !!u.disabled, limited: !!u.limited, bizIds: u.bizIds || [], perms: u.perms || (['staff', 'manager', 'viewer'].includes(u.role) ? { ...PPERMS } : []), pwAt: u.pwAt || null, logins: (u.logins || []).slice(0, 10) });
     function setPerms(u, t, b) {
@@ -1225,7 +1225,7 @@
       convType: ['New client', 'Repeat client', 'Upsell', 'Renewal'],
       lostReason: ['Budget too low', 'Chose a competitor', 'No response', 'Not interested', 'Timing', 'Other'],
       fuType: ['First call', 'Second call', 'WhatsApp', 'Email', 'Client meeting', 'Appointment reminder', 'Proposal follow-up', 'Payment follow-up', 'General follow-up'],
-      commission: { rate: 10, apptShare: 30, fallback: 'conv', approval: true },
+      commission: { rate: 10, apptShare: 10, fallback: 'conv', approval: true },
       notify: { fu: true, appt: true, overdue: true, conv: true, commApproval: true, payment: true },
     };
     const LIST_KEYS = ['apptStatus', 'apptOutcome', 'meetType', 'convType', 'lostReason', 'fuType'];
@@ -1274,7 +1274,7 @@
       hpush(cm, u, 'calculated', { total: cm.total }); db.comms.push(cm); return cm;
     }
     // ---------- what each person may see of appointments / conversions / commission ----------
-    function maskConv(u, c) { const o = { ...c }; if (!can(u, c.bid, 'fin.viewDeal') && c.by !== u.id) o.value = null; return o; }
+    function maskConv(u, c) { const o = { ...c }; if (!can(u, c.bid, 'fin.viewDeal') && c.by !== u.id) { o.value = null; o.payInit = null; o.payRem = null; } return o; }
     function maskComm(u, c) {
       if (can(u, c.bid, 'comm.viewAll')) return { ...c };
       if (!can(u, c.bid, 'comm.viewOwn') || !c.lines.some(l => l.uid === u.id)) return null;
@@ -1367,14 +1367,24 @@
     });
     // ---------- conversions + commission ----------
     function apptFor(rid) { const L = db.appts.filter(a => a.rid === rid && !['Cancelled', 'No show', 'Not started'].includes(a.status)); return L.filter(a => a.status === 'Completed').sort((x, y) => y.at - x.at)[0] || L.sort((x, y) => y.at - x.at)[0] || null; }
+    // payment plan of a conversion: deadline, initial payment and the remaining payment (remaining = deal value − initial unless typed)
+    function payFields(b, value) {
+      const o = {}, t = x => x ? parseTime(x) || null : null, n2 = x => { const v = num(x); return v != null && v >= 0 ? v : null; };
+      if ('deadline' in b) o.deadline = t(b.deadline);
+      if ('payInit' in b) o.payInit = n2(b.payInit); if ('payInitAt' in b) o.payInitAt = t(b.payInitAt);
+      if ('payRem' in b || 'payInit' in b) { const r0 = n2(b.payRem); o.payRem = r0 != null ? r0 : (value != null && o.payInit != null ? Math.max(0, value - o.payInit) : null); }
+      if ('payRemAt' in b) o.payRemAt = t(b.payRemAt);
+      return o;
+    }
     on('POST', '/convs', (u, p, b) => {
       const r = apptRow(u, b.rid), x = biz(r.businessId); needCan(u, r.businessId, 'conv.create'); need(canRow(u, r) || canWork(u, r.businessId), 403, 'This lead is assigned to someone else');
       need(!db.convs.some(c => c.rid === r.id && c.status === 'active'), 409, 'This lead is already converted — reverse the existing conversion first');
       const value = num(b.value); need(value != null && value > 0, 400, 'Enter the final deal value');
       let by = b.by || u.id; if (by !== u.id) needCan(u, r.businessId, 'conv.changeBy'); need(by && memberOf(r.businessId, by), 400, 'Choose who converted this client (conversion POC)');
       const ap = b.apptId ? db.appts.find(a => a.id === b.apptId && a.rid === r.id) : apptFor(r.id);
+      if (b.apptBy) need(memberOf(r.businessId, b.apptBy), 400, 'The appointment booker is not part of this business');
       const C = cfgOf(r.businessId);
-      const c = { id: 'cv' + uid(), bid: r.businessId, sid: r.sheetId, rid: r.id, by, apptBy: ap ? ap.by : '', apptId: ap ? ap.id : '', at: parseTime(b.at) || now(), value, type: C.convType.includes(b.type) ? b.type : C.convType[0], notes: String(b.notes || '').slice(0, 2000), status: 'active', createdBy: u.name, createdById: u.id, createdAt: now(), hist: [] };
+      const c = { id: 'cv' + uid(), bid: r.businessId, sid: r.sheetId, rid: r.id, by, apptBy: b.apptBy ? b.apptBy : ap ? ap.by : '', apptId: ap ? ap.id : '', ...payFields(b, value), at: parseTime(b.at) || now(), value, type: C.convType.includes(b.type) ? b.type : C.convType[0], notes: String(b.notes || '').slice(0, 2000), status: 'active', createdBy: u.name, createdById: u.id, createdAt: now(), hist: [] };
       hpush(c, u, 'converted', { value }); db.convs.push(c);
       const cm = makeComm(x, c, u);
       patchRow(r, { status: 'Won' }, u, { hist: true }); r.price = value;
@@ -1382,6 +1392,10 @@
       log(r, u, `Converted by ${uname(by)} · deal ${value}${c.apptBy ? ' · appointment by ' + uname(c.apptBy) : ''}`);
       audit8(u, r.businessId, `Conversion: ${r.name || 'lead'} by ${uname(by)}, deal value ${value}, commission ${cm.total} (${cm.status})`, r.id);
       return { conv: maskConv(u, c), comm: maskComm(u, cm), row: r };
+    });
+    on('PUT', '/convs/:id/plan', (u, p, b) => {
+      const c = db.convs.find(x => x.id === p.id); need(c, 404, 'Conversion not found'); const r = apptRow(u, c.rid); need(canRow(u, r) || canWork(u, c.bid), 403, 'This lead is assigned to someone else');
+      Object.assign(c, payFields(b, c.value)); hpush(c, u, 'payment plan updated', {}); return { conv: maskConv(u, c) };
     });
     on('PUT', '/convs/:id', (u, p, b) => {
       const c = db.convs.find(x => x.id === p.id); need(c, 404, 'Conversion not found'); need(c.status === 'active', 400, 'This conversion was reversed'); apptRow(u, c.rid);
@@ -1394,6 +1408,7 @@
       if (b.by !== undefined && b.by !== c.by) { needCan(u, c.bid, 'conv.changeBy'); need(memberOf(c.bid, b.by), 400, 'That person is not part of this business'); hpush(c, u, 'converted by changed', { from: uname(c.by), to: uname(b.by), reason }); ch.push(`converted by ${uname(c.by)} → ${uname(b.by)}`); c.by = b.by; }
       if (b.apptBy !== undefined && b.apptBy !== c.apptBy) { needCan(u, c.bid, 'appt.changeBy'); need(!b.apptBy || memberOf(c.bid, b.apptBy), 400, 'That person is not part of this business'); hpush(c, u, 'appointment attribution changed', { from: uname(c.apptBy), to: uname(b.apptBy), reason }); ch.push(`appointment POC ${uname(c.apptBy) || 'none'} → ${uname(b.apptBy) || 'none'}`); c.apptBy = b.apptBy || ''; }
       if (b.notes !== undefined) c.notes = String(b.notes).slice(0, 2000);
+      Object.assign(c, payFields(b, b.value !== undefined ? num(b.value) : c.value));
       if (ch.length && cm) {   // recalculate with the ORIGINAL rate snapshot; keep the old figures in history
         const old = { total: cm.total, lines: cm.lines }, calc = commCalc(biz(c.bid), c, { ...cfgOf(c.bid).commission, rate: cm.snapshot.rate, apptShare: cm.snapshot.apptShare, fallback: cm.snapshot.fallback });
         Object.assign(cm, calc); hpush(cm, u, 'recalculated', { from: old.total, to: cm.total, reason, oldLines: old.lines });
