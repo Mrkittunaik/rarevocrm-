@@ -506,14 +506,14 @@ function grid(sc) {
   <div class="fbar"><div class="fmt">${[['fmtb', 'bold', 'Bold (Ctrl+B)'], ['fmti', 'italic', 'Italic (Ctrl+I)'], ['fmtu', 'und', 'Underline (Ctrl+U)'], ['fmta', 'alg', 'Align left / centre / right'], ['fmtc', 'txtc', 'Text colour'], ['fmtfill', 'fill', 'Row fill colour'], ['fmtclear', 'clear', 'Clear formatting']].map(([a, i2, t2]) => `<button class="fb" data-act="${a}" title="${t2}" aria-label="${t2}">${ic(i2)}</button>`).join('')}</div><input class="namebox" id="nameBox" readonly value="" aria-label="Cell"><span class="fx">fx</span><input class="fxin" id="fx" placeholder="Select a cell — double-click or start typing to edit" aria-label="Cell value"></div>
   <div class="sheetwrap ${UI.wrap ? 'wrapon' : ''} ${UI.frz ? 'frz' : ''}"><table class="gs" style="width:${tw}px"><colgroup><col style="width:46px">${cols.map(c => `<col data-k="${esc(c.k)}" style="width:${c.w}px">`).join('')}${single && m ? '<col style="width:44px">' : ''}</colgroup>
    <thead><tr class="lt"><th class="corner" data-act="selallcells" title="Select all"></th>${cols.map(c => `<th class="${c.letter ? 'lc' : 'nol'}" ${c.letter ? `data-ci="${UI.dcols.indexOf(c)}" title="Click to select column · drag to move · right-click for options"` : ''}>${c.letter || ''}${c.k !== 'act' && c.k !== 'color' ? `<span class="rz" data-rk="${esc(c.k)}"></span>` : ''}</th>`).join('')}${single && m ? '<th></th>' : ''}</tr>
-   <tr class="hd"><th class="rnh"><input type="checkbox" class="cb" data-act="selall" data-g="${esc(k)}" ${allSel ? 'checked' : ''} aria-label="Select all rows"></th>${cols.map(c => {
+   <tr class="hd"><th class="rnh" data-act="selallrows" data-g="${esc(k)}" title="Select all rows" aria-label="Select all rows">${allSel ? '✓' : ''}</th>${cols.map(c => {
      if (c.k === 'act' || c.k === 'color') return '<th></th>';
      const ren = single && m && (c.built || c.def);
      return `<th class="hn" ${ren ? `data-ren="${esc(c.k)}" data-sid="${esc(sc.sid)}" title="Double-click to rename"` : ''}><span class="hl">${esc(c.l)}${c.req ? ' <span style="color:var(--red)" title="Required">*</span>' : ''}</span>${c.lock ? '<span class="lk" title="Locked by the business admin">🔒</span>' : ''}${g.sort === c.k ? `<span class="ar">${g.dir > 0 ? '↑' : '↓'}</span>` : ''}<button class="hm" data-act="colmenu" data-g="${esc(k)}" data-v="${esc(c.k)}" aria-label="Column menu">▾</button></th>`;
    }).join('')}${single && m ? `<th class="addc"><button class="hm" data-act="quickcol" data-id="${sc.sid}" title="Add column" aria-label="Add column">+</button></th>` : ''}</tr></thead>
    <tbody id="tb-${esc(k)}">${gbody(sc, rows, cols)}</tbody></table></div>
 
-  ${UI.sel.size ? bulkBar(sc) : ''}`;
+  ${UI.sel.size ? selPanel(sc) : ''}`;
 }
 /* ---------- virtual rows: only the rows in view (+ a small buffer) are in the page, so 100,000 rows scroll like 50 ---------- */
 const VBUF = 10;
@@ -571,7 +571,7 @@ function gbody(sc, rows, cols) {
   return shown.map((r, i) => rowHtml(r, i, cols, extra)).join('');
 }
 function rowHtml(r, i, cols, extra) {
-  return `<tr data-rid="${r.id}" class="${UI.sel.has(r.id) ? 'chk' : ''}" style="${r.color ? `--rb:var(--t-${r.color});` : ''}${r.h ? `height:${r.h}px` : ''}"><td class="rn"><input type="checkbox" class="cb" data-act="selrow" data-id="${r.id}" ${UI.sel.has(r.id) ? 'checked' : ''} aria-label="Tick row"><span class="rnum2" title="Click to select row · drag to move">${i + 1}</span><span class="rzr" title="Drag to change row height · double-click to reset"></span></td>${cols.map(c => cellHtml(r, c)).join('')}${extra ? '<td class="c" data-ro="1"></td>' : ''}</tr>`;
+  return `<tr data-rid="${r.id}" class="${UI.sel.has(r.id) ? 'chk' : ''}" style="${r.color ? `--rb:var(--t-${r.color});` : ''}${r.h ? `height:${r.h}px` : ''}"><td class="rn"><span class="rnum2" title="Click to select · drag to select more · Shift / Ctrl+click">${i + 1}</span><span class="rzr" title="Drag to change row height · double-click to reset"></span></td>${cols.map(c => cellHtml(r, c)).join('')}${extra ? '<td class="c" data-ro="1"></td>' : ''}</tr>`;
 }
 function cellType(c) {
   if (['status', 'priority', 'owner', 'source', 'sheet'].includes(c.k)) return 'select';
@@ -2100,8 +2100,13 @@ document.addEventListener('mousedown', e => {
   if (t.classList.contains('rzr')) { e.preventDefault(); const tr = t.closest('tr'); DR = { type: 'rh', tr, y: e.clientY, h: tr.offsetHeight }; document.body.classList.add('rowsizing'); return; }
   const th = t.closest('.gs tr.lt th.lc');
   if (th) { e.preventDefault(); if (UI.editing) commitEdit(); DR = { type: 'col', ci: +th.dataset.ci, x: e.clientX, shift: e.shiftKey, moved: false }; return; }
-  const rn = t.closest('.gs .rnum2');
-  if (rn) { e.preventDefault(); if (UI.editing) commitEdit(); const ri = UI.vrows.indexOf(rn.closest('tr').dataset.rid); DR = { type: 'row', ri, y: e.clientY, shift: e.shiftKey, moved: false }; return; }
+  const rn = t.closest('.gs .rnum2') || t.closest('.gs tbody td.rn');
+  if (rn) { e.preventDefault(); if (UI.editing) commitEdit(); const id = rn.closest('tr').dataset.rid, ri = UI.vrows.indexOf(id), ctrl = e.ctrlKey || e.metaKey;
+    if (e.shiftKey && UI.selAnchor != null) { if (!ctrl) UI.sel.clear(); rowRange(UI.selAnchor, ri).forEach(x => UI.sel.add(x)); DR = { type: 'rowsel', start: UI.selAnchor, base: new Set(UI.sel) }; }
+    else if (ctrl) { UI.sel.has(id) ? UI.sel.delete(id) : UI.sel.add(id); UI.selAnchor = ri; DR = { type: 'rowsel', start: ri, base: new Set(UI.sel), noDrag: true }; }
+    else if (UI.sel.has(id) && UI.sel.size === 1) { UI.selAnchor = ri; DR = { type: 'rowsel', start: ri, base: new Set(), toggleOff: id, startId: id }; }
+    else { UI.sel.clear(); UI.sel.add(id); UI.selAnchor = ri; DR = { type: 'rowsel', start: ri, base: new Set() }; }
+    paintRowSel(); return; }
   const td = t.closest('.gs td.c');
   if (td && !td.classList.contains('editing') && !t.closest('button,input,a,select,textarea')) {
     if (UI.editing) commitEdit();
@@ -2111,6 +2116,7 @@ document.addEventListener('mousedown', e => {
 });
 document.addEventListener('mouseover', e => {
   if (!DR) return;
+  if (DR.type === 'rowsel' && !DR.none && !DR.noDrag) { const tr = e.target.closest && e.target.closest('.gs tr[data-rid]'); if (!tr) return; if (tr.dataset.rid !== DR.startId) DR.moved = true; const ri = UI.vrows.indexOf(tr.dataset.rid); UI.sel = new Set(DR.base); rowRange(DR.start, ri).forEach(x => UI.sel.add(x)); paintRowSel(); return; }
   if (DR.type === 'sel') { const td = e.target.closest('.gs td.c'); if (td && td.dataset.k && td.dataset.k !== 'act' && td.dataset.k !== 'color') selCell(td, true, true); }
   if (DR.type === 'fill') { const tr = e.target.closest('.gs tr[data-rid]'); if (!tr) return; const ri = UI.vrows.indexOf(tr.dataset.rid); DR.to = Math.max(ri, UI.rng.r2); $$('.gs .fillp').forEach(x => x.classList.remove('fillp')); for (let r = UI.rng.r2 + 1; r <= DR.to; r++) for (let c = UI.rng.c1; c <= UI.rng.c2; c++) { const x = tdAt(r, c); if (x) x.classList.add('fillp'); } }
 });
@@ -2124,6 +2130,7 @@ document.addEventListener('mousemove', e => {
 });
 document.addEventListener('mouseup', e => {
   if (!DR) return; const d = DR; DR = null; document.body.classList.remove('dragging', 'rowsizing'); $$('.gs .drop,.gs .fillp').forEach(x => x.classList.remove('drop', 'fillp'));
+  if (d.type === 'rowsel') { if (d.toggleOff && !d.moved) { UI.sel.clear(); UI.selAnchor = null; } softRender(); return; }
   if (d.type === 'fill') return fillDown(d.to);
   if (d.type === 'rh') { if (d.nh) { const id = d.tr.dataset.rid; api('POST', '/rows/cells', { changes: [{ id, patch: { h: d.nh } }] }).then(r => r.rows.forEach(putRow)).catch(err => toast(err.message, '', 1)); } return; }
   if (d.type === 'col') { if (d.moved && d.target != null) return moveColumn(d.ci, d.target); const last = UI.vrows.length - 1; if (last < 0) return; if (d.shift && UI.anchor) return selRange(0, UI.anchor.ci, last, d.ci); return selRange(0, d.ci, last, d.ci); }
@@ -3826,6 +3833,72 @@ A.srctosheet = el => confirmBox('Make this a sheet tab?', 'It becomes its own sh
 A.srctosheetgo = el => run(async () => { closeModal(); const r = await api('POST', `/sources/${el.dataset.id}/to-sheet`); putSheet(r.sheet); r.rows.forEach(putRow); UI.src.list = null; await srcLoad(UI.src.bid, true); render(); }, 'Sheet tab created — connect it when ready');
 A.srctosheetall = el => confirmBox('Make all into sheet tabs?', 'Each older staged upload becomes its own sheet tab with its original columns, not connected to the master sheet. The staged copies are removed. Records already imported stay where they are.', 'srctosheetallgo', { id: el.dataset.id });
 A.srctosheetallgo = () => run(async () => { closeModal(); const list = (UI.src.list || []).filter(x => x.type !== 'gsheet'); for (const x of list) { const r = await api('POST', `/sources/${x.id}/to-sheet`); putSheet(r.sheet); r.rows.forEach(putRow); } UI.src.list = null; await srcLoad(UI.src.bid, true); render(); }, 'Sheet tabs created');
+
+
+// ---------- row selection by row numbers + side panel (every option applies straight away) ----------
+const rowRange = (a, b) => { const lo = Math.max(0, Math.min(a, b)), hi = Math.max(a, b); return (UI.vrows || []).slice(lo, hi + 1); };
+function paintRowSel() { $$('.gs tbody tr[data-rid]').forEach(tr => tr.classList.toggle('chk', UI.sel.has(tr.dataset.rid))); const c = $('.selp .spn'); if (c) c.textContent = UI.sel.size; }
+A.selallrows = el => { const sc = UI.scopes[el.dataset.g]; const ids = gfilter(sc).map(r => r.id); const all = ids.length && ids.every(i => UI.sel.has(i)); UI.sel.clear(); if (!all) ids.forEach(i => UI.sel.add(i)); softRender(); };
+const selRows = () => S.rows.filter(r => UI.sel.has(r.id));
+function selPanel(sc) {
+  const rows = selRows(), n = rows.length, bids = new Set(rows.map(r => r.businessId)), bid = bids.size === 1 ? [...bids][0] : '';
+  const ed = rows.some(r => canEdit(r)), asg = bid && (canManage(bid) || (canWork(bid) && CAN(bid, 'lead.assign'))), mv = bid && (canWork(bid) || CAN(bid, 'lead.bulk')), del = bid ? (canManage(bid) || CAN(bid, 'lead.delete')) : isSuper();
+  const one = (k) => { const v = new Set(rows.map(r => r[k] || '')); return v.size === 1 ? [...v][0] : null; };
+  const st = one('status'), pr = one('priority'), ow = one('owner'), col = one('color'), sh = one('sheetId');
+  const total = gfilter(sc).length;
+  const chip = (act, v, label, on, extra) => `<button class="spc ${on ? 'on' : ''}" data-act="${act}" data-v="${esc(v)}" ${extra || ''}>${label}</button>`;
+  return `<aside class="selp" aria-label="Selected rows">
+   <div class="sph"><b><span class="spn">${n}</span> row${n === 1 ? '' : 's'} selected</b><span class="sp"></span><button class="btn xs ghost icon" data-act="spclear" aria-label="Clear selection" title="Clear (Esc)">✕</button></div>
+   ${n < total ? `<button class="lnk small spall" data-act="spall" data-g="${esc(sk(sc))}">Select all ${total.toLocaleString('en-IN')} rows</button>` : ''}
+   ${ed ? `<div class="sps"><div class="spl">Status</div><div class="spg">${STATUSES.map(x => chip('spset', x, esc(x), st === x, 'data-k="status"')).join('')}</div></div>
+   <div class="sps"><div class="spl">Priority</div><div class="spg">${PRIOS.map(x => chip('spset', x, esc(x), pr === x, 'data-k="priority"')).join('')}</div></div>` : ''}
+   ${ed && asg ? `<div class="sps"><div class="spl">Assign to</div><select class="sel sm spsel" data-k="owner" aria-label="Assign to"><option value="" ${ow === null ? 'selected' : ''} disabled>${ow === null ? 'Mixed — choose…' : 'Choose…'}</option><option value="-" ${ow === '' ? 'selected' : ''}>Unassigned</option>${assignable(bid).filter(u => u.role !== 'viewer').map(u => `<option value="${u.id}" ${ow === u.id ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></div>` : ''}
+   ${ed && (CAN(bid, 'fu.edit') || canWork(bid)) ? `<div class="sps"><div class="spl">Follow-up</div><div class="spg">${chip('spfu', 'h1', 'In 1 hour')}${chip('spfu', 'tm', 'Tomorrow 10am')}${chip('spfu', 'd3', 'In 3 days')}${chip('spfu', 'w1', 'Next week')}${chip('spfu', 'x', 'Remove')}</div><input class="inp sm spdt" type="datetime-local" aria-label="Pick a date and time"></div>` : ''}
+   ${ed && bid ? `<div class="sps"><div class="spl">Colour</div><div class="spg">${colorsOf(bid).map(c => `<button class="spc spcol ${col === c ? 'on' : ''}" data-act="spcolor" data-v="${c}" title="${esc(labelsOf(bid)[c] || LABELS[c] || c)}"><i class="cd" style="--c:var(--c-${c})"></i>${esc(labelsOf(bid)[c] || LABELS[c] || c)}</button>`).join('')}${chip('spcolor', '', '✕ None', col === '')}</div></div>` : ''}
+   ${mv ? `<div class="sps"><div class="spl">Move to sheet</div><select class="sel sm spsel" data-k="sheetId" aria-label="Move to sheet"><option value="" selected disabled>${sh ? 'Choose a sheet…' : 'Choose…'}</option>${sheetsOf(bid).filter(x => x.id !== sh).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div>` : ''}
+   <div class="spf">${chip('spcopy', '', 'Copy')}${pperm('export') ? chip('spexport', '', 'Export') : ''}${del ? `<button class="spc danger" data-act="spdel">Delete ${n}</button>` : ''}</div>
+   <div class="small muted spt">Changes apply straight away · Ctrl+Z to undo</div></aside>`;
+}
+const fuAt = k => { const n = Date.now(), d = new Date(); if (k === 'h1') return n + 3600e3; if (k === 'd3') return n + 3 * 864e5; if (k === 'w1') return n + 7 * 864e5; d.setDate(d.getDate() + 1); d.setHours(10, 0, 0, 0); return d.getTime(); };
+async function spApply(patch, label) { const ids = selRows().filter(r => canEdit(r)).map(r => r.id); if (!ids.length) return toast('You can only view these rows', '', 1);
+  await run(async () => { const r = await batchU({ ids, action: 'update', patch }, label + ` on ${ids.length} row${ids.length > 1 ? 's' : ''}`); (r.rows || []).forEach(putRow); if (r.denied) toast(`${r.denied} change${r.denied > 1 ? 's were' : ' was'} not allowed`); softRender(); }, `${label} · ${ids.length} row${ids.length > 1 ? 's' : ''}`); }
+A.spset = el => spApply({ [el.dataset.k]: el.dataset.v }, el.dataset.k === 'status' ? 'Status ' + el.dataset.v : 'Priority ' + el.dataset.v);
+A.spfu = el => spApply({ followUp: el.dataset.v === 'x' ? null : fuAt(el.dataset.v) }, el.dataset.v === 'x' ? 'Follow-up removed' : 'Follow-up ' + fDT(fuAt(el.dataset.v)));
+A.spcolor = el => spApply({ color: el.dataset.v }, el.dataset.v ? 'Colour ' + (LABELS[el.dataset.v] || el.dataset.v) : 'Colour removed');
+A.spclear = () => { UI.sel.clear(); UI.selAnchor = null; softRender(); };
+A.spall = el => { const sc = UI.scopes[el.dataset.g]; gfilter(sc).forEach(r => UI.sel.add(r.id)); softRender(); };
+A.spcopy = () => { const cols = (UI.dcols || []).filter(c => c.k !== 'act' && c.k !== 'color'), rows = (UI.vrows || []).filter(id => UI.sel.has(id)).map(id => S.rows.find(r => r.id === id)).filter(Boolean);
+  copyText([cols.map(c => c.l).join('\t'), ...rows.map(r => cols.map(c => String(shownVal(r, c) ?? '').replace(/[\t\n]/g, ' ')).join('\t'))].join('\n'), `Copied ${rows.length} rows — paste into Excel or Google Sheets`); };
+A.spexport = () => download(`records-${ymd(Date.now())}.csv`, rowsCsv(selRows()));
+A.spdel = () => { const n = UI.sel.size; confirmBox(`Delete ${n} row${n > 1 ? 's' : ''}?`, 'They move to Deleted rows (restore within 30 days). You can also undo with Ctrl+Z.', 'spdelgo'); };
+A.spdelgo = () => run(async () => { closeModal(); const ids = [...UI.sel]; await batchU({ ids, action: 'delete' }, `delete ${ids.length} rows`); S.rows = S.rows.filter(r => !ids.includes(r.id)); UI.sel.clear(); softRender(); }, 'Deleted');
+document.addEventListener('change', e => { const el = e.target; if (!el || !el.classList) return;
+  if (el.classList.contains('spsel') && el.value) { const k = el.dataset.k; if (k === 'owner') spApply({ owner: el.value === '-' ? '' : el.value }, el.value === '-' ? 'Unassigned' : 'Assigned to ' + uname(el.value)); else spApply({ sheetId: el.value }, 'Moved to ' + ((SH(el.value) || {}).name || 'sheet')); }
+  if (el.classList.contains('spdt') && el.value) { const t = pDT(el.value); if (t) spApply({ followUp: t }, 'Follow-up ' + fDT(t)); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && UI.sel && UI.sel.size && !UI.editing && $('#modal').hidden && !UI.popEl && $('.selp')) { UI.sel.clear(); softRender(); } });
+// Ctrl+Z / Ctrl+Y also work when rows (not a cell) are selected or a panel button has focus
+document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || !$('.gs') || UI.editing || !$('#modal').hidden) return; const t = e.target; if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return; if (UI.anchor && curTd()) return; const k = e.key.toLowerCase(); if (k === 'z' && !e.shiftKey) { e.preventDefault(); undoRedo(false); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); undoRedo(true); } });
+// right-click on selected rows (or on a row number): the same actions in a pop-up
+function selMenu(x, y) {
+  const rows = selRows(), n = rows.length, bid = (rows[0] || {}).businessId, ed = rows.some(r => canEdit(r)), asg = bid && (canManage(bid) || (canWork(bid) && CAN(bid, 'lead.assign'))), del = bid ? (canManage(bid) || CAN(bid, 'lead.delete')) : isSuper();
+  const sub = (title, items) => `<div class="mh small muted">${title}</div><div class="pmrow">${items}</div>`;
+  const b = (act, v, label, k) => `<button class="mi pmc" data-act="${act}" data-v="${esc(v)}" ${k ? `data-k="${k}"` : ''}>${label}</button>`;
+  UI.popAnchor = { getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y }) };
+  popMenu(UI.popAnchor, `<div class="mh"><b>${n} row${n > 1 ? 's' : ''} selected</b></div>` + pi('spcopy', 'Copy rows  <span class="kb">Ctrl+C</span>') + (pperm('export') ? pi('spexport', 'Export to CSV') : '') +
+    (ed ? sub('Status', STATUSES.map(s2 => b('spset', s2, esc(s2), 'status')).join('')) + sub('Priority', PRIOS.map(s2 => b('spset', s2, esc(s2), 'priority')).join('')) +
+      sub('Follow-up', b('spfu', 'h1', 'In 1 hour') + b('spfu', 'tm', 'Tomorrow 10am') + b('spfu', 'd3', 'In 3 days') + b('spfu', 'x', 'Remove')) +
+      (bid ? sub('Colour', colorsOf(bid).map(c => `<button class="mi pmc" data-act="spcolor" data-v="${c}"><i class="cd" style="--c:var(--c-${c})"></i>${esc(labelsOf(bid)[c] || LABELS[c] || c)}</button>`).join('') + b('spcolor', '', '✕ None')) : '') +
+      (asg ? sub('Assign to', assignable(bid).filter(u => u.role !== 'viewer').slice(0, 12).map(u => b('spown', u.id, esc(u.name))).join('') + b('spown', '-', 'Unassigned')) : '') : '<div class="mh small muted">View only</div>') +
+    (n === 1 ? '<hr>' + pi('open', 'Open record', { id: rows[0].id }) : '') + (del ? '<hr>' + pi('spdel', `🗑 Delete ${n} row${n > 1 ? 's' : ''}`, {}, 'danger') : ''));
+}
+A.spown = el => { closePop(); spApply({ owner: el.dataset.v === '-' ? '' : el.dataset.v }, el.dataset.v === '-' ? 'Unassigned' : 'Assigned to ' + uname(el.dataset.v)); };
+document.addEventListener('contextmenu', e => {
+  const tr = e.target.closest && e.target.closest('.gs tbody tr[data-rid]'); if (!tr) return;
+  const onNum = !!e.target.closest('td.rn'); if (!onNum && !UI.sel.has(tr.dataset.rid)) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (!UI.sel.has(tr.dataset.rid)) { UI.sel.clear(); UI.sel.add(tr.dataset.rid); UI.selAnchor = UI.vrows.indexOf(tr.dataset.rid); softRender(); }
+  setTimeout(() => selMenu(e.clientX, e.clientY), 0);
+}, true);
 
 window.__crm = { get S() { return S; }, get UI() { return UI; }, open: id => detail(id) };
 boot();
