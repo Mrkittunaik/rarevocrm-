@@ -123,7 +123,7 @@ export class CrmStore {
     const secure = url.protocol === 'https:' ? '; Secure' : '';
     const db = this.db, core = this.core;
     if (method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-    if (p === '/health') return send(200, { ok: true, mode: 'server', app: 'rarevo-crm', host: 'cloudflare', version: '10.11' });
+    if (p === '/health') return send(200, { ok: true, mode: 'server', app: 'rarevo-crm', host: 'cloudflare', version: '10.13' });
     if (p === '/__cron') return this.autosync();
     const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) ? await readBody(req) : {};
 
