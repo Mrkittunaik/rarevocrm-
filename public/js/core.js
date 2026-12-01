@@ -311,7 +311,7 @@
       return map;
     }
 
-    function bulkInsert(sh, list, u, dedupe) {
+    function bulkInsert(sh, list, u, dedupe, blank) {
       const mine = db.rows.filter(r => r.sheetId === sh.id);
       const seen = new Set(mine.flatMap(r => [digits(r.phone), r.ref].filter(Boolean)));
       let pos = mine.reduce((m, x) => x.pos > m ? x.pos : m, 0);
@@ -319,7 +319,7 @@
       for (const d of list) {
         const key = digits(d.phone);
         if (dedupe && ((key && seen.has(key)) || (d.ref && seen.has(d.ref)))) { skipped++; continue; }
-        if (!d.name && !d.phone && !d.email && !(d.data && Object.values(d.data).some(Boolean))) { skipped++; continue; }
+        if (!blank && !d.name && !d.phone && !d.email && !(d.data && Object.values(d.data).some(Boolean))) { skipped++; continue; }
         const r = makeRow(sh, d, u, { pos: ++pos }); db.rows.push(r); out.push(r);
         if (key) seen.add(key); if (d.ref) seen.add(d.ref);
       }
@@ -1012,7 +1012,7 @@
 
     // rows
     on('POST', '/rows', (u, p, b) => { const sh = sheet(b.sheetId); need(sh, 404, 'Sheet not found'); see(u, sh.businessId); need(!isViewer(u), 403, 'Viewers cannot add rows'); need(sheetPerm(u, sh) === 'edit' || u.role === 'staff', 403, 'You can only view this sheet'); need(can(u, sh.businessId, 'lead.add'), 403, 'You do not have permission to add leads'); const r = makeRow(sh, b, u); db.rows.push(r); sh.updated = now(); return r; });
-    on('POST', '/rows/bulk', (u, p, b) => { const sh = sheet(b.sheetId); need(sh, 404, 'Sheet not found'); see(u, sh.businessId); need(sheetPerm(u, sh) === 'edit', 403, 'You need edit access to this sheet to add rows'); need(can(u, sh.businessId, 'lead.add') && (b.source !== 'import' || can(u, sh.businessId, 'lead.import')), 403, 'You do not have permission to add rows'); need(Array.isArray(b.rows), 400, 'rows must be a list'); return bulkInsert(sh, b.rows.slice(0, 50000), u, b.dedupe !== false); });
+    on('POST', '/rows/bulk', (u, p, b) => { const sh = sheet(b.sheetId); need(sh, 404, 'Sheet not found'); see(u, sh.businessId); need(sheetPerm(u, sh) === 'edit', 403, 'You need edit access to this sheet to add rows'); need(can(u, sh.businessId, 'lead.add') && (b.source !== 'import' || can(u, sh.businessId, 'lead.import')), 403, 'You do not have permission to add rows'); need(Array.isArray(b.rows), 400, 'rows must be a list'); return bulkInsert(sh, b.rows.slice(0, 50000), u, b.dedupe !== false, b.blank === true && b.rows.length <= 1000); });
     on('PUT', '/rows/:id', (u, p, b) => { const r = row(p.id); need(r, 404, 'Record not found'); need(canRow(u, r), 403, isViewer(u) ? 'Your account is read-only' : 'This record is assigned to someone else'); need(can(u, r.businessId, 'lead.edit') || Object.keys(b || {}).every(k => ['followUp', 'fuDone', 'budget'].includes(k)), 403, 'You do not have permission to edit leads'); patchRow(r, b || {}, u, { strict: true }); return maskRow(r, colMask(u, sheet(r.sheetId)).hide); });
     on('GET', '/rows/:id', (u, p) => { const r = row(p.id); need(r, 404, 'Record not found'); need(canSeeRow(u, r), 403, 'You cannot see this record'); const m = colMask(u, sheet(r.sheetId)); const o = maskRow(r, m.hide); if (m.hide.length) { const drop = [m.hide.includes('price') && /^Sale price/, m.hide.includes('status') && /^Status:/, m.hide.includes('owner') && /^Assigned/].filter(Boolean); o.log = (r.log || []).filter(l => !drop.some(re => re.test(l.text))); }
       o.v8 = { appts: db.appts.filter(a => a.rid === r.id), convs: db.convs.filter(c => c.rid === r.id).map(c => maskConv(u, c)), comms: db.comms.filter(c => c.rid === r.id).map(c => maskComm(u, c)).filter(Boolean), fus: db.fus.filter(f => f.rid === r.id).slice(-40) };
