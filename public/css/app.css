@@ -1383,3 +1383,11 @@ table.t td{padding-top:9px;padding-bottom:9px}
 .fc2a .btn.pri{grid-row:span 1}
 [data-theme=dark] .fr2,[data-theme=dark] .fc2{border-color:#134e4a}[data-theme=dark] .fc2due,[data-theme=dark] .fnote,[data-theme=dark] .fc2note{background:#0b2a22}[data-theme=dark] .fsel,[data-theme=dark] .fpill{background-color:#13302a;color:#a7f3d0}
 .fc2a{grid-template-columns:repeat(4,1fr)}.fc2a .btn.pri{grid-column:1/-1;height:34px}
+/* v10.17 row action buttons */
+.gs td.ca{position:sticky;right:0;z-index:1;background:var(--rb,var(--surface));box-shadow:-1px 0 0 var(--gline)}
+.gs .acts{display:flex;gap:4px;align-items:center;justify-content:center;height:100%;padding:0 6px}
+.abtn{height:24px;min-width:24px;border-radius:999px;border:1px solid #d1fae5;background:#f0fdf8;color:#047857;display:inline-grid;place-items:center;padding:0 6px;cursor:pointer;font-size:11.5px;font-weight:600;transition:background .15s}
+.abtn svg{width:13px;height:13px}.abtn:hover{background:#d1fae5}
+.abtn.wa{background:#dcfce7;border-color:#bbf7d0;color:#15803d}.abtn.wa.off{background:#f1f5f9;border-color:#e2e8f0;color:#94a3b8}
+.abtn.op{padding:0 10px;background:#059669;border-color:#059669;color:#fff}.abtn.op:hover{background:#047857}
+.gs thead th:last-child{right:0;z-index:4}
