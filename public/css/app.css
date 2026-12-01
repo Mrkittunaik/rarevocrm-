@@ -1418,3 +1418,37 @@ table.t th.num{text-align:right}
 .cvsec{font-weight:600;font-size:12px;color:#065f46;text-transform:uppercase;letter-spacing:.05em;border-top:1px solid var(--line);padding-top:10px;margin-top:2px}
 .odue{color:#b91c1c;font-weight:600}
 [data-theme=dark] .kvc{background:#0b2a22;border-color:#134e4a}
+/* v10.25 Clients & payments */
+.cltbl td{vertical-align:middle}.cltbl .clproj{height:28px;font-weight:600;border-radius:999px;padding:0 26px 0 10px;min-width:118px}
+.clproj.p-Delivered{background-color:#dcfce7;color:#166534;border-color:#bbf7d0}.clproj.p-Inprogress{background-color:#ecfdf5;color:#047857;border-color:#a7f3d0}
+.clproj.p-Onhold{background-color:#fffbeb;color:#b45309;border-color:#fde68a}.clproj.p-Notstarted{background-color:#f1f5f9;color:#475569}
+.cltbl .btn.pri{background:#059669;border-color:#059669}
+/* v10.26 Clients — records & cards */
+.fubar .search{display:flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:var(--r);padding:0 8px;height:32px;min-width:240px}.fubar .search .inp{border:0;height:30px;padding:0;flex:1}.fubar .search svg{width:14px;height:14px;color:var(--mute)}
+.fubar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.cllist{display:flex;flex-direction:column;gap:8px}
+.clr{display:grid;grid-template-columns:minmax(180px,1.1fr) minmax(300px,1.6fr) minmax(330px,2fr) minmax(200px,1fr);gap:16px;align-items:center;background:var(--surface);border:1px solid #e6f4ee;border-radius:10px;padding:12px 14px;box-shadow:0 1px 2px rgba(6,78,59,.04)}
+.clr:hover,.clc:hover{box-shadow:0 8px 20px -12px rgba(6,78,59,.3)}
+.clr.late,.clc.late{border-color:#fecaca}
+@media(max-width:1350px){.clr{grid-template-columns:1fr 1.4fr;}}
+.clh{display:flex;align-items:center;gap:10px;min-width:0}.clh .fc2n{flex:1}
+.clmon{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;align-items:end}.clmon .clbar{grid-column:1/-1}
+.clm{min-width:0}.clm small{display:block;font-size:10.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.clm b{font-size:13.5px;white-space:nowrap}
+.clm.mute b{color:var(--mute);font-weight:500}.clm.ok b{color:#047857}.clm.warn b{color:#b45309}.clm.bad b{color:#b91c1c}
+.clbar{height:6px;background:#ecfdf5;border-radius:999px;overflow:hidden}.clbar i{display:block;height:100%;background:linear-gradient(90deg,#059669,#34d399);border-radius:999px}
+.cltl{display:grid;grid-template-columns:repeat(5,1fr);position:relative}
+.cltl .st{display:flex;flex-direction:column;align-items:center;text-align:center;position:relative;min-width:0}
+.cltl .st::before{content:"";position:absolute;top:5px;left:-50%;width:100%;height:2px;background:#e2e8f0;z-index:0}.cltl .st:first-child::before{display:none}
+.cltl .st.on::before{background:#34d399}
+.cltl .st i{width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid #cbd5e1;position:relative;z-index:1}
+.cltl .st.on i{background:#059669;border-color:#059669}.cltl .st.bad i{background:#dc2626;border-color:#dc2626}
+.cltl small{font-size:10px;color:var(--mute);margin-top:3px;white-space:nowrap}.cltl b{font-size:11.5px;font-weight:600;white-space:nowrap}.cltl .st.bad b{color:#b91c1c}
+.cldays{margin-top:4px;text-align:center}
+.clside{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.clacts{display:flex;gap:5px;flex-wrap:wrap}.clacts .btn.xs{height:28px;border-radius:8px;padding:0 11px;font-weight:600}.clacts .btn.pri{background:#059669;border-color:#059669;color:#fff}
+.clcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
+.clc{background:var(--surface);border:1px solid #e6f4ee;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 1px 2px rgba(6,78,59,.04)}
+.clc .clh .clproj{margin-left:auto}
+.clgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:#f8fdfb;border-radius:10px;padding:10px}
+.clc .clacts{display:grid;grid-template-columns:repeat(3,1fr)}.clc .clacts .btn{width:100%;justify-content:center}
+[data-theme=dark] .clr,[data-theme=dark] .clc{border-color:#134e4a}[data-theme=dark] .clgrid{background:#0b2a22}
