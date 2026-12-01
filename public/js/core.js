@@ -1374,6 +1374,11 @@
       if ('payInit' in b) o.payInit = n2(b.payInit); if ('payInitAt' in b) o.payInitAt = t(b.payInitAt);
       if ('payRem' in b || 'payInit' in b) { const r0 = n2(b.payRem); o.payRem = r0 != null ? r0 : (value != null && o.payInit != null ? Math.max(0, value - o.payInit) : null); }
       if ('payRemAt' in b) o.payRemAt = t(b.payRemAt);
+      if ('proj' in b) o.proj = ['Not started', 'In progress', 'On hold', 'Delivered'].includes(b.proj) ? b.proj : 'Not started';
+      if ('proj' in b) o.doneAt = o.proj === 'Delivered' ? (t(b.doneAt) || now()) : null;
+      else if ('doneAt' in b) o.doneAt = t(b.doneAt);
+      if ('proj' in b && o.proj === 'In progress' && !b.startAt) o.startAt = o.startAt || null;
+      if ('paidFull' in b) o.paidFull = b.paidFull ? now() : null;
       return o;
     }
     on('POST', '/convs', (u, p, b) => {
@@ -1395,7 +1400,7 @@
     });
     on('PUT', '/convs/:id/plan', (u, p, b) => {
       const c = db.convs.find(x => x.id === p.id); need(c, 404, 'Conversion not found'); const r = apptRow(u, c.rid); need(canRow(u, r) || canWork(u, c.bid), 403, 'This lead is assigned to someone else');
-      Object.assign(c, payFields(b, c.value)); hpush(c, u, 'payment plan updated', {}); return { conv: maskConv(u, c) };
+      const keepDone = c.doneAt; Object.assign(c, payFields(b, c.value)); if (b.proj === 'Delivered' && keepDone && !b.doneAt) c.doneAt = keepDone; if (b.proj && b.proj !== c.projPrev) { (c.projLog = c.projLog || []).push({ at: now(), to: b.proj, by: u.name }); c.projPrev = b.proj; } hpush(c, u, 'payment plan updated', {}); return { conv: maskConv(u, c) };
     });
     on('PUT', '/convs/:id', (u, p, b) => {
       const c = db.convs.find(x => x.id === p.id); need(c, 404, 'Conversion not found'); need(c.status === 'active', 400, 'This conversion was reversed'); apptRow(u, c.rid);
