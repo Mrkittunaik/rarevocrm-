@@ -1384,10 +1384,23 @@ table.t td{padding-top:9px;padding-bottom:9px}
 [data-theme=dark] .fr2,[data-theme=dark] .fc2{border-color:#134e4a}[data-theme=dark] .fc2due,[data-theme=dark] .fnote,[data-theme=dark] .fc2note{background:#0b2a22}[data-theme=dark] .fsel,[data-theme=dark] .fpill{background-color:#13302a;color:#a7f3d0}
 .fc2a{grid-template-columns:repeat(4,1fr)}.fc2a .btn.pri{grid-column:1/-1;height:34px}
 /* v10.17 row action buttons */
-.gs td.ca{position:sticky;right:0;z-index:1;background:var(--rb,var(--surface));box-shadow:-1px 0 0 var(--gline)}
+
 .gs .acts{display:flex;gap:4px;align-items:center;justify-content:center;height:100%;padding:0 6px}
 .abtn{height:24px;min-width:24px;border-radius:999px;border:1px solid #d1fae5;background:#f0fdf8;color:#047857;display:inline-grid;place-items:center;padding:0 6px;cursor:pointer;font-size:11.5px;font-weight:600;transition:background .15s}
 .abtn svg{width:13px;height:13px}.abtn:hover{background:#d1fae5}
 .abtn.wa{background:#dcfce7;border-color:#bbf7d0;color:#15803d}.abtn.wa.off{background:#f1f5f9;border-color:#e2e8f0;color:#94a3b8}
 .abtn.op{padding:0 10px;background:#059669;border-color:#059669;color:#fff}.abtn.op:hover{background:#047857}
-.gs thead th:last-child{right:0;z-index:4}
+
+table.t th.num{text-align:right}
+
+/* v10.20 Excel-style column filter */
+.pop .xf{width:290px;max-width:92vw}
+.xfh{display:flex;flex-direction:column;border-bottom:1px solid var(--line)}.xfh:last-child{border-bottom:0;border-top:1px solid var(--line)}
+.xfb{padding:8px 10px}.xfb .inp{width:100%;margin:4px 0 6px}
+.xfl{max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:2px 0}
+.xfi{display:flex;align-items:center;gap:8px;padding:5px 8px;font-size:12.5px;cursor:pointer}.xfi:hover{background:#f0fdf8}
+.xfi input{accent-color:#059669;width:15px;height:15px;flex:none}.xfi .xn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.xfi>span:last-child{color:var(--mute);font-size:11px;font-variant-numeric:tabular-nums}
+.xfi.xfall{padding-left:10px}.xfi.xfall b{flex:1;font-weight:600}
+.xfb .btn.pri{background:#059669;border-color:#059669}
+.xfset{padding:8px 10px;border-top:1px solid var(--line);background:#f8fdfb;display:flex;flex-direction:column;gap:6px}.xfset .sel,.xfset .inp{flex:1;min-width:0}
+.gs .hm.flt{color:#fff;background:#059669;border-radius:4px;opacity:1}
