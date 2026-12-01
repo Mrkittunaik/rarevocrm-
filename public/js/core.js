@@ -1986,6 +1986,7 @@
       const sh0 = db.sheets.find(x => x.id === b.sheetId && x.businessId === p.id) || db.sheets.find(x => x.businessId === p.id && sheetPerm(u, x) === 'edit');
       if (sh0) s.sheetId = sh0.id;
       s.map = {};   // every column is connected by hand and confirmed (no guessing)
+      if (s.type === 'gsheet' && b.into) { const t = sheet(b.into); need(t && t.businessId === p.id, 400, 'Choose a tab of this business'); need(sheetPerm(u, t) === 'edit', 403, 'You need edit access to that tab'); s.tab = t.id; t.gsrc = t.gsrc || s.id; }
       if (s.type === 'gsheet') mirrorToSheet(s, u, null, true);
       db.sources.unshift(s); srcHist(s, u, 'upload', `${s.rows.length} rows · ${s.heads.length} columns` + (s.truncated ? ` (only the first ${SRC_MAX_ROWS} rows were kept)` : ''));
       return { source: pubSrc(s) };
