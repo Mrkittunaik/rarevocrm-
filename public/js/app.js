@@ -513,6 +513,7 @@ function grid(sc) {
    }).join('')}${single && m ? `<th class="addc"><button class="hm" data-act="quickcol" data-id="${sc.sid}" title="Add column" aria-label="Add column">+</button></th>` : ''}</tr></thead>
    <tbody id="tb-${esc(k)}">${gbody(sc, rows, cols)}</tbody></table></div>
 
+  ${single && SH(sc.sid) && sheetPerm(SH(sc.sid)) === 'edit' && pperm('add') && !isViewer() ? `<div class="addrows"><span class="small muted">Add rows at the end</span><button class="btn xs" data-act="addn" data-v="1" data-id="${sc.sid}">＋ 1</button><button class="btn xs" data-act="addn" data-v="10" data-id="${sc.sid}">＋ 10</button><button class="btn xs" data-act="addn" data-v="100" data-id="${sc.sid}">＋ 100</button><input class="inp xs" id="addnN" type="number" min="1" max="1000" placeholder="How many" aria-label="How many rows"><button class="btn xs" data-act="addn" data-v="custom" data-id="${sc.sid}">Add</button></div>` : ''}
   ${UI.sel.size ? selPanel(sc) : ''}`;
 }
 /* ---------- virtual rows: only the rows in view (+ a small buffer) are in the page, so 100,000 rows scroll like 50 ---------- */
@@ -785,7 +786,7 @@ async function undoRedo(redo) {
   const st = redo ? UI.redo : UI.undo; if (!st || !st.length) return toast(redo ? 'Nothing to redo' : 'Nothing to undo');
   const e = st.pop();
   if (e.fn) { try { await (redo ? e.fn.redo : e.fn.undo)(); (redo ? (UI.undo = UI.undo || []) : (UI.redo = UI.redo || [])).push(e); softRender(); toast((redo ? 'Redone: ' : 'Undone: ') + e.label); } catch (err) { toast(err.message, '', 1); } return; }
-  try { const res = await api('POST', '/rows/cells', { changes: redo ? e.after : e.before }); res.rows.forEach(putRow); res.rows.forEach(x => redrawRow(x.id)); (redo ? (UI.undo = UI.undo || []) : (UI.redo = UI.redo || [])).push(e); paint(); toast((redo ? 'Redone: ' : 'Undone: ') + e.label); }
+  try { const res = await api('POST', '/rows/cells', { changes: redo ? e.after : e.before }); res.rows.forEach(putRow); res.rows.forEach(x => redrawRow(x.id)); if ((e.before || []).some(x => x.patch && 'pos' in x.patch)) softRender(); (redo ? (UI.undo = UI.undo || []) : (UI.redo = UI.redo || [])).push(e); paint(); toast((redo ? 'Redone: ' : 'Undone: ') + e.label); }
   catch (err) { toast(err.message, '', 1); }
 }
 // undo for row actions (bulk edits, colours, moves, assign, add and delete rows) — works the same on sheets and the master sheet
@@ -2104,7 +2105,7 @@ document.addEventListener('mousedown', e => {
   if (rn) { e.preventDefault(); if (UI.editing) commitEdit(); const id = rn.closest('tr').dataset.rid, ri = UI.vrows.indexOf(id), ctrl = e.ctrlKey || e.metaKey;
     if (e.shiftKey && UI.selAnchor != null) { if (!ctrl) UI.sel.clear(); rowRange(UI.selAnchor, ri).forEach(x => UI.sel.add(x)); DR = { type: 'rowsel', start: UI.selAnchor, base: new Set(UI.sel) }; }
     else if (ctrl) { UI.sel.has(id) ? UI.sel.delete(id) : UI.sel.add(id); UI.selAnchor = ri; DR = { type: 'rowsel', start: ri, base: new Set(UI.sel), noDrag: true }; }
-    else if (UI.sel.has(id) && UI.sel.size === 1) { UI.selAnchor = ri; DR = { type: 'rowsel', start: ri, base: new Set(), toggleOff: id, startId: id }; }
+    else if (UI.sel.has(id)) { UI.selAnchor = ri; DR = { type: 'rowmove', ri, y: e.clientY, id, moved: false }; }
     else { UI.sel.clear(); UI.sel.add(id); UI.selAnchor = ri; DR = { type: 'rowsel', start: ri, base: new Set() }; }
     paintRowSel(); return; }
   const td = t.closest('.gs td.c');
@@ -2116,6 +2117,7 @@ document.addEventListener('mousedown', e => {
 });
 document.addEventListener('mouseover', e => {
   if (!DR) return;
+  if (DR.type === 'rowmove') { const tr = e.target.closest && e.target.closest('.gs tbody tr[data-rid]'); if (!tr) return; if (tr.dataset.rid !== DR.id) { DR.moved = true; document.body.classList.add('dragging'); } $$('.gs .drop').forEach(x => x.classList.remove('drop')); if (DR.moved) { tr.classList.add('drop'); DR.target = UI.vrows.indexOf(tr.dataset.rid); } return; }
   if (DR.type === 'rowsel' && !DR.none && !DR.noDrag) { const tr = e.target.closest && e.target.closest('.gs tr[data-rid]'); if (!tr) return; if (tr.dataset.rid !== DR.startId) DR.moved = true; const ri = UI.vrows.indexOf(tr.dataset.rid); UI.sel = new Set(DR.base); rowRange(DR.start, ri).forEach(x => UI.sel.add(x)); paintRowSel(); return; }
   if (DR.type === 'sel') { const td = e.target.closest('.gs td.c'); if (td && td.dataset.k && td.dataset.k !== 'act' && td.dataset.k !== 'color') selCell(td, true, true); }
   if (DR.type === 'fill') { const tr = e.target.closest('.gs tr[data-rid]'); if (!tr) return; const ri = UI.vrows.indexOf(tr.dataset.rid); DR.to = Math.max(ri, UI.rng.r2); $$('.gs .fillp').forEach(x => x.classList.remove('fillp')); for (let r = UI.rng.r2 + 1; r <= DR.to; r++) for (let c = UI.rng.c1; c <= UI.rng.c2; c++) { const x = tdAt(r, c); if (x) x.classList.add('fillp'); } }
@@ -2130,6 +2132,7 @@ document.addEventListener('mousemove', e => {
 });
 document.addEventListener('mouseup', e => {
   if (!DR) return; const d = DR; DR = null; document.body.classList.remove('dragging', 'rowsizing'); $$('.gs .drop,.gs .fillp').forEach(x => x.classList.remove('drop', 'fillp'));
+  if (d.type === 'rowmove') { if (d.moved && d.target != null) return moveRows([...UI.sel], d.target); if (UI.sel.size === 1) { UI.sel.clear(); UI.selAnchor = null; } else { UI.sel.clear(); UI.sel.add(d.id); } softRender(); return; }
   if (d.type === 'rowsel') { if (d.toggleOff && !d.moved) { UI.sel.clear(); UI.selAnchor = null; } softRender(); return; }
   if (d.type === 'fill') return fillDown(d.to);
   if (d.type === 'rh') { if (d.nh) { const id = d.tr.dataset.rid; api('POST', '/rows/cells', { changes: [{ id, patch: { h: d.nh } }] }).then(r => r.rows.forEach(putRow)).catch(err => toast(err.message, '', 1)); } return; }
@@ -3856,6 +3859,7 @@ function selPanel(sc) {
    ${ed && (CAN(bid, 'fu.edit') || canWork(bid)) ? `<div class="sps"><div class="spl">Follow-up</div><div class="spg">${chip('spfu', 'h1', 'In 1 hour')}${chip('spfu', 'tm', 'Tomorrow 10am')}${chip('spfu', 'd3', 'In 3 days')}${chip('spfu', 'w1', 'Next week')}${chip('spfu', 'x', 'Remove')}</div><input class="inp sm spdt" type="datetime-local" aria-label="Pick a date and time"></div>` : ''}
    ${ed && bid ? `<div class="sps"><div class="spl">Colour</div><div class="spg">${colorsOf(bid).map(c => `<button class="spc spcol ${col === c ? 'on' : ''}" data-act="spcolor" data-v="${c}" title="${esc(labelsOf(bid)[c] || LABELS[c] || c)}"><i class="cd" style="--c:var(--c-${c})"></i>${esc(labelsOf(bid)[c] || LABELS[c] || c)}</button>`).join('')}${chip('spcolor', '', '✕ None', col === '')}</div></div>` : ''}
    ${mv ? `<div class="sps"><div class="spl">Move to sheet</div><select class="sel sm spsel" data-k="sheetId" aria-label="Move to sheet"><option value="" selected disabled>${sh ? 'Choose a sheet…' : 'Choose…'}</option>${sheetsOf(bid).filter(x => x.id !== sh).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div>` : ''}
+   ${ed && sc.sid !== 'master' ? `<div class="sps"><div class="spl">Rows</div><div class="spg">${chip('spins', 'up', 'Insert row above')}${chip('spins', 'down', 'Insert row below')}${chip('spclr', '', 'Clear contents')}</div><div class="small muted" style="margin-top:6px">Drag a selected row number to move the rows.</div></div>` : ''}
    <div class="spf">${chip('spcopy', '', 'Copy')}${pperm('export') ? chip('spexport', '', 'Export') : ''}${del ? `<button class="spc danger" data-act="spdel">Delete ${n}</button>` : ''}</div>
    <div class="small muted spt">Changes apply straight away · Ctrl+Z to undo</div></aside>`;
 }
@@ -3889,6 +3893,7 @@ function selMenu(x, y) {
       sub('Follow-up', b('spfu', 'h1', 'In 1 hour') + b('spfu', 'tm', 'Tomorrow 10am') + b('spfu', 'd3', 'In 3 days') + b('spfu', 'x', 'Remove')) +
       (bid ? sub('Colour', colorsOf(bid).map(c => `<button class="mi pmc" data-act="spcolor" data-v="${c}"><i class="cd" style="--c:var(--c-${c})"></i>${esc(labelsOf(bid)[c] || LABELS[c] || c)}</button>`).join('') + b('spcolor', '', '✕ None')) : '') +
       (asg ? sub('Assign to', assignable(bid).filter(u => u.role !== 'viewer').slice(0, 12).map(u => b('spown', u.id, esc(u.name))).join('') + b('spown', '-', 'Unassigned')) : '') : '<div class="mh small muted">View only</div>') +
+    (ed && UI.scopes[UI.curScope] && UI.scopes[UI.curScope].sid !== 'master' ? '<hr>' + pi('spins', 'Insert row above', { v: 'up' }) + pi('spins', 'Insert row below', { v: 'down' }) + pi('spclr', 'Clear contents (keep rows)') : '') +
     (n === 1 ? '<hr>' + pi('open', 'Open record', { id: rows[0].id }) : '') + (del ? '<hr>' + pi('spdel', `🗑 Delete ${n} row${n > 1 ? 's' : ''}`, {}, 'danger') : ''));
 }
 A.spown = el => { closePop(); spApply({ owner: el.dataset.v === '-' ? '' : el.dataset.v }, el.dataset.v === '-' ? 'Unassigned' : 'Assigned to ' + uname(el.dataset.v)); };
@@ -3899,6 +3904,34 @@ document.addEventListener('contextmenu', e => {
   if (!UI.sel.has(tr.dataset.rid)) { UI.sel.clear(); UI.sel.add(tr.dataset.rid); UI.selAnchor = UI.vrows.indexOf(tr.dataset.rid); softRender(); }
   setTimeout(() => selMenu(e.clientX, e.clientY), 0);
 }, true);
+
+
+// move the selected rows to another place in the sheet (row numbers stay 1, 2, 3…; the records move)
+async function moveRows(ids, target) {
+  const sc = UI.scopes[UI.curScope], g = gs(UI.curScope);
+  if (!sc || sc.sid === 'master') return toast('Move rows inside a sheet tab (not the master sheet)');
+  if (g.sort !== 'pos') { g.sort = 'pos'; g.dir = 1; softRender(); return toast('Switched to sheet order — drag the rows again'); }
+  const order = UI.vrows.slice(), moving = order.filter(id => ids.includes(id)); if (!moving.length) return;
+  if (moving.some(id => !canEdit(RW(id)))) return toast('You can only view some of these rows', '', 1);
+  const tgtId = order[target], down = target > order.indexOf(moving[0]); const rest = order.filter(id => !ids.includes(id));
+  let at = tgtId && !ids.includes(tgtId) ? rest.indexOf(tgtId) + (down ? 1 : 0) : Math.min(target, rest.length);
+  const P = id => (RW(id) || {}).pos, lo = at > 0 ? P(rest[at - 1]) : null, hi = at < rest.length ? P(rest[at]) : null;
+  const a = lo == null ? (hi == null ? 0 : hi - moving.length - 1) : lo, b = hi == null ? a + moving.length + 1 : hi;
+  const after = moving.map((id, i) => ({ id, patch: { pos: a + (b - a) * (i + 1) / (moving.length + 1) } })), before = moving.map(id => ({ id, patch: { pos: P(id) } }));
+  try { const res = await api('POST', '/rows/cells', { changes: after }); res.rows.forEach(putRow); undoPush({ label: `move ${moving.length} row${moving.length > 1 ? 's' : ''}`, before, after }); softRender(); toast(`Moved ${moving.length} row${moving.length > 1 ? 's' : ''}`); }
+  catch (e) { toast(e.message, '', 1); }
+}
+A.addn = el => { let n = el.dataset.v === 'custom' ? Math.round(+v('addnN')) : +el.dataset.v; if (!n || n < 1) return toast('Type how many rows to add', '', 1); n = Math.min(n, 1000); const sid = el.dataset.id;
+  run(async () => { const g = gs(UI.curScope); if (g.sort !== 'pos') { g.sort = 'pos'; g.dir = 1; } const res = await bulkU({ sheetId: sid, rows: Array.from({ length: n }, () => ({ source: 'Manual' })), dedupe: false, blank: true }, `add ${n} rows`); res.rows.forEach(putRow); softRender();
+    const w = $('.sheetwrap'); if (w) w.scrollTop = w.scrollHeight; }, `Added ${n} empty row${n > 1 ? 's' : ''} at the end`); };
+// insert empty rows above / below the selection; clear contents but keep the rows
+A.spins = el => { closePop(); const sc = UI.scopes[UI.curScope]; if (!sc || sc.sid === 'master') return toast('Insert rows inside a sheet tab');
+  const g = gs(UI.curScope); if (g.sort !== 'pos') { g.sort = 'pos'; g.dir = 1; softRender(); }
+  const idx = UI.vrows.map((id, i) => UI.sel.has(id) ? i : -1).filter(i => i >= 0), up = el.dataset.v === 'up', ri = up ? Math.min(...idx) : Math.max(...idx), ids = UI.vrows, P = i => (RW(ids[i]) || {}).pos;
+  const lo = up ? (ri > 0 ? P(ri - 1) : null) : P(ri), hi = up ? P(ri) : (ri + 1 < ids.length ? P(ri + 1) : null), pos = lo == null ? hi - 1 : hi == null ? lo + 1 : (lo + hi) / 2;
+  run(async () => { let r = await addU({ sheetId: sc.sid, source: 'Manual' }); r = (await api('POST', '/rows/cells', { changes: [{ id: r.id, patch: { pos } }] })).rows[0] || r; putRow(r); softRender(); }, up ? 'Row inserted above' : 'Row inserted below'); };
+A.spclr = () => { closePop(); const rows = selRows().filter(r => canEdit(r)); const cols = (UI.dcols || []).filter(c => !['act', 'color', 'added', 'status', 'priority', 'owner', 'source', 'sheet', 'business', 'category', 'wa', 'waAt'].includes(c.k) && !V8K[c.k]);
+  const ch = []; rows.forEach(r => cols.forEach(c => ch.push({ r, c, val: '' }))); applyChanges(ch, `clear ${rows.length} rows`).then(n => toast(`Cleared ${rows.length} row${rows.length > 1 ? 's' : ''} (rows kept)`)); };
 
 window.__crm = { get S() { return S; }, get UI() { return UI; }, open: id => detail(id) };
 boot();
