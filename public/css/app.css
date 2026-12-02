@@ -1452,3 +1452,7 @@ table.t th.num{text-align:right}
 .clgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:#f8fdfb;border-radius:10px;padding:10px}
 .clc .clacts{display:grid;grid-template-columns:repeat(3,1fr)}.clc .clacts .btn{width:100%;justify-content:center}
 [data-theme=dark] .clr,[data-theme=dark] .clc{border-color:#134e4a}[data-theme=dark] .clgrid{background:#0b2a22}
+/* v10.27 active-now avatars */
+.ribbon .pres{order:99;margin-left:auto;display:flex;align-items:center;gap:4px}
+.pav{width:26px;height:26px;border-radius:50%;display:inline-grid;place-items:center;font-size:11.5px;font-weight:700;color:#fff;background:#94a3b8;border:2px solid #fff;margin-left:-6px;box-shadow:0 0 0 1px #e2e8f0;cursor:default}
+.pav.me{background:linear-gradient(135deg,#064e3b,#059669);margin-left:4px}.pav.on{background:linear-gradient(135deg,#059669,#34d399);box-shadow:0 0 0 2px #34d399}.pav.off{opacity:.55}
