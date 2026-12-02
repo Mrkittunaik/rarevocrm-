@@ -2142,6 +2142,9 @@
     // import a file worksheet as its own sheet tab, with the original column names, not yet in the master sheet
     function rawSheet(u, bid, b) {
       const p = { id: bid };
+      // the same import sent twice (double click, slow network retry) creates only one sheet
+      const key = b.key ? String(b.key).slice(0, 80) : '';
+      if (key) { const old = db.sheets.find(x => x.businessId === bid && x.impKey === key); if (old) return { sheet: old, rows: [], added: 0, dup: true }; }
       const heads0 = (Array.isArray(b.heads) ? b.heads : []).slice(0, 200).map((h, i) => String(h ?? '').trim() || 'Column ' + (i + 1)); need(heads0.length, 400, 'The file has no column headings');
       const seen = {}, heads = heads0.map(h => { const k = h.toLowerCase(); seen[k] = (seen[k] || 0) + 1; return seen[k] > 1 ? `${h} (${seen[k]})` : h; });
       let name = String(b.name || 'Imported sheet').trim().slice(0, 80) || 'Imported sheet', n = 2; const base = name; while (db.sheets.some(x => x.businessId === p.id && x.name.toLowerCase() === name.toLowerCase())) name = `${base} (${n++})`;
@@ -2149,6 +2152,7 @@
       const sh = { id: uid(), businessId: p.id, name, category: String(b.category || 'Imported').trim() || 'Imported', columns: cols, labels: {}, hidden: BUILTIN.slice(), widths: {}, order: cols.map(c => 'd:' + c.id), bin: [], access: { view: [], edit: [] }, created: now(), updated: now(), source: 'import', file: String(b.file || '').slice(0, 120), ws: String(b.ws || '').slice(0, 120),
         master: { on: false, raw: true, map: {} } };
       if (!canWork(u, p.id)) sh.access.edit = [u.id];
+      if (key) sh.impKey = key;
       db.sheets.push(sh);
       const hl = heads.map(h => h.toLowerCase().replace(/ \(\d+\)$/, '')); let pos = 0, added = 0;
       for (const row of (Array.isArray(b.rows) ? b.rows : []).slice(0, 50000)) {
