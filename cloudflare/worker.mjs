@@ -40,6 +40,8 @@ async function readBody(req) {
 }
 
 /* login protection (5 wrong tries = 15 min lock), sessions and impersonation live in core.auth (public/js/core.js) */
+// tiny fingerprint of a string (keeps memory low: we remember this instead of a full copy of every record)
+const fp = t => { let h = 2166136261 >>> 0, h2 = 0; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); h = Math.imul(h ^ c, 16777619) >>> 0; h2 = (h2 * 31 + c) | 0; } return t.length.toString(36) + ':' + h.toString(36) + ':' + (h2 >>> 0).toString(36); };
 const CHUNK = 400000; // characters per stored piece (stays under the 2 MB value limit)
 
 /* ---------- the database lives in this Durable Object ---------- */
@@ -66,9 +68,11 @@ export class CrmStore {
       const n = +kvN.v, parts = sql.exec("SELECT k, v FROM kv WHERE k LIKE 'meta:%' AND k != 'meta:n'").toArray(), map = new Map(parts.map(x => [x.k, x.v]));
       db = JSON.parse(Array.from({ length: n }, (_, i) => map.get('meta:' + i) || '').join('') || '{}');
       const tn = sql.exec("SELECT v FROM kv WHERE k = 'trash:n'").toArray()[0];
-      if (tn) { const tps = sql.exec("SELECT k, v FROM kv WHERE k LIKE 'trash:%' AND k != 'trash:n'").toArray(), tm = new Map(tps.map(x => [x.k, x.v])); const tt = Array.from({ length: +tn.v }, (_, i) => tm.get('trash:' + i) || '').join(''); try { db.trash = JSON.parse(tt || '[]'); this.savedTrash = tt; } catch (e) {} }
+      if (tn) { const tps = sql.exec("SELECT k, v FROM kv WHERE k LIKE 'trash:%' AND k != 'trash:n'").toArray(), tm = new Map(tps.map(x => [x.k, x.v])); const tt = Array.from({ length: +tn.v }, (_, i) => tm.get('trash:' + i) || '').join(''); try { db.trash = JSON.parse(tt || '[]'); this.savedTrash = fp(tt); } catch (e) {} }
       db.rows = []; this.saved = new Map();
-      for (const r of sql.exec('SELECT id, j FROM recs')) { db.rows.push(JSON.parse(r.j)); this.saved.set(r.id, r.j); }
+      for (const r of sql.exec('SELECT id, j FROM recs')) { db.rows.push(JSON.parse(r.j)); this.saved.set(r.id, fp(r.j)); }
+      // keep deleted rows small in memory: newest 8,000, short history only
+      if (Array.isArray(db.trash) && (db.trash.length > 8000 || db.trash.some(t => t.row && Array.isArray(t.row.log) && t.row.log.length > 3))) { db.trash = db.trash.slice(0, 8000); db.trash.forEach(t => { if (t.row && Array.isArray(t.row.log) && t.row.log.length > 3) t.row.log = t.row.log.slice(0, 3); }); this.dirty = true; }
     } else {
       const n = (await st.get('db:n')) || 0; let txt = '';
       if (n) { const keys = Array.from({ length: n }, (_, i) => 'db:' + i); const m = await st.get(keys); txt = keys.map(k => m.get(k) || '').join(''); }
@@ -94,20 +98,20 @@ export class CrmStore {
     const sql = this.state.storage.sql, st = this.state.storage, rows = this.db.rows || [], seen = new Set();
     st.transactionSync(() => {
       for (const r of rows) {
-        const j = JSON.stringify(r); seen.add(r.id);
-        if (this.saved.get(r.id) !== j) { sql.exec('INSERT OR REPLACE INTO recs (id, bid, sid, j) VALUES (?, ?, ?, ?)', r.id, r.businessId || '', r.sheetId || '', j); this.saved.set(r.id, j); }
+        const j = JSON.stringify(r), f = fp(j); seen.add(r.id);
+        if (this.saved.get(r.id) !== f) { sql.exec('INSERT OR REPLACE INTO recs (id, bid, sid, j) VALUES (?, ?, ?, ?)', r.id, r.businessId || '', r.sheetId || '', j); this.saved.set(r.id, f); }
       }
       for (const id of [...this.saved.keys()]) if (!seen.has(id)) { sql.exec('DELETE FROM recs WHERE id = ?', id); this.saved.delete(id); }
       // deleted rows (trash) are big and rarely change, so they are stored apart and only rewritten when they change
-      const tt = JSON.stringify(this.db.trash || []);
-      if (tt !== this.savedTrash) { const tp = []; for (let i = 0; i < tt.length; i += CHUNK) tp.push(tt.slice(i, i + CHUNK));
-        sql.exec("DELETE FROM kv WHERE k LIKE 'trash:%'"); tp.forEach((p, i) => sql.exec('INSERT INTO kv (k, v) VALUES (?, ?)', 'trash:' + i, p)); sql.exec("INSERT INTO kv (k, v) VALUES ('trash:n', ?)", String(tp.length)); this.savedTrash = tt; }
+      const tt = JSON.stringify(this.db.trash || []), tf = fp(tt);
+      if (tf !== this.savedTrash) { const tp = []; for (let i = 0; i < tt.length; i += CHUNK) tp.push(tt.slice(i, i + CHUNK));
+        sql.exec("DELETE FROM kv WHERE k LIKE 'trash:%'"); tp.forEach((p, i) => sql.exec('INSERT INTO kv (k, v) VALUES (?, ?)', 'trash:' + i, p)); sql.exec("INSERT INTO kv (k, v) VALUES ('trash:n', ?)", String(tp.length)); this.savedTrash = tf; }
       const meta = { ...this.db, rows: undefined, trash: undefined }, txt = JSON.stringify(meta), parts = [];
       for (let i = 0; i < txt.length; i += CHUNK) parts.push(txt.slice(i, i + CHUNK));
-      if (txt !== this.savedMeta) {
+      const mf = fp(txt); if (mf !== this.savedMeta) {
         sql.exec("DELETE FROM kv WHERE k LIKE 'meta:%'");
         parts.forEach((p, i) => sql.exec('INSERT INTO kv (k, v) VALUES (?, ?)', 'meta:' + i, p));
-        sql.exec("INSERT INTO kv (k, v) VALUES ('meta:n', ?)", String(parts.length)); this.savedMeta = txt;
+        sql.exec("INSERT INTO kv (k, v) VALUES ('meta:n', ?)", String(parts.length)); this.savedMeta = mf;
       }
     });
     if (this.migrate) { const n = this.migrate; this.migrate = 0; await st.delete(['db:n', ...Array.from({ length: n }, (_, i) => 'db:' + i)].slice(0, 128)); }
@@ -131,7 +135,7 @@ export class CrmStore {
     const secure = url.protocol === 'https:' ? '; Secure' : '';
     const db = this.db, core = this.core;
     if (method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-    if (p === '/health') return send(200, { ok: true, mode: 'server', app: 'rarevo-crm', host: 'cloudflare', version: '10.36' });
+    if (p === '/health') return send(200, { ok: true, mode: 'server', app: 'rarevo-crm', host: 'cloudflare', version: '10.37' });
     if (p === '/__cron') return this.autosync();
     const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) ? await readBody(req) : {};
 
