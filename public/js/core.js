@@ -545,7 +545,7 @@
     on('POST', '/sheets', (u, p, b) => {
       work(u, b.businessId);
       const sh = { id: uid(), businessId: b.businessId, name: String(b.name || 'Untitled sheet').trim(), category: String(b.category || 'General').trim() || 'General', columns: cleanCols(b.columns || []), labels: {}, hidden: [], widths: {}, order: [], bin: [], access: { view: [], edit: [] }, source: b.source || 'manual', createdAt: now(), updated: now() };
-      db.sheets.push(sh); return sh;
+      sh.createdBy = u.id; sh.createdByName = u.name; db.sheets.push(sh); return sh;
     });
     on('PUT', '/sheets/:id', (u, p, b) => {
       const sh = sheet(p.id); need(sh, 404, 'Sheet not found'); work(u, sh.businessId);
@@ -558,6 +558,16 @@
       if (b.cellv && typeof b.cellv === 'object') { sh.cellv = sh.cellv || {}; for (const k in b.cellv) { const x = b.cellv[k]; if (!x) { delete sh.cellv[k]; continue; } if (!['select', 'yesno', 'multi'].includes(x.type)) continue; sh.cellv[String(k).slice(0, 80)] = { type: x.type, options: Array.isArray(x.options) ? x.options.map(String).slice(0, 100) : [] }; } }
       if (b.widths && typeof b.widths === 'object') { sh.widths = sh.widths || {}; for (const k in b.widths) { const w = Math.round(+b.widths[k]); if (w >= 40 && w <= 900) sh.widths[k] = w; } }
       sh.updated = now(); return sh;
+    });
+    // delete many sheets in one request (missing ones are skipped, not an error)
+    on('POST', '/businesses/:id/sheets/delete', (u, p, b) => {
+      see(u, p.id); manage(u, p.id); const ids = Array.isArray(b.ids) ? b.ids.slice(0, 500) : []; const done = [], missing = []; let trashed = 0;
+      for (const id of ids) { const sh = sheet(id); if (!sh || sh.businessId !== p.id) { missing.push(id); continue; }
+        const rs = db.rows.filter(r => r.sheetId === sh.id); if (rs.length) { trashRows(rs, u); trashed += rs.length; }
+        db.sheets = db.sheets.filter(s => s.id !== sh.id); if (db.snaps) delete db.snaps[sh.id];
+        (db.sources || []).forEach(x => { if (x.tab === sh.id) delete x.tab; if (x.sheetId === sh.id) x.sheetId = ''; });
+        const bb = biz(sh.businessId); if (bb && bb.web && bb.web.sheetId === sh.id) bb.web.sheetId = ''; done.push(id); }
+      return { ok: true, deleted: done, missing, trashed };
     });
     on('DELETE', '/sheets/:id', (u, p) => {
       const sh = sheet(p.id); need(sh, 404, 'Sheet not found'); manage(u, sh.businessId);
@@ -1026,7 +1036,7 @@
     });
     function trashRows(list, u) {
       db.trash = db.trash || []; const at = now(), del = new Set(list.map(r => r.id));
-      list.forEach(r => db.trash.unshift({ id: uid(), rid: r.id, businessId: r.businessId, sheetId: r.sheetId, row: clone(r), at, by: u.name, byId: u.id }));
+      list.forEach(r => { const c = clone(r); if (Array.isArray(c.log) && c.log.length > 20) c.log = c.log.slice(-20); db.trash.unshift({ id: uid(), rid: r.id, businessId: r.businessId, sheetId: r.sheetId, row: c, at, by: u.name, byId: u.id }); });
       db.rows = db.rows.filter(r => !del.has(r.id));
       const cut = at - 30 * DAY; db.trash = db.trash.filter(t => t.at > cut).slice(0, 20000);
     }
@@ -1481,7 +1491,7 @@
       if (where) PRES.set(u.id, { where, at: t, name: u.name, role: u.role, bid: u.businessId || '' });
       for (const [k, v] of PRES) if (t - v.at > 70000) PRES.delete(k);
       const bid = where.split(':')[0];
-      return { here: [...PRES.entries()].filter(([k, v]) => k !== u.id && v.where.split(':')[0] === bid).map(([k, v]) => ({ id: k, name: v.name, role: v.role, where: v.where, at: v.at })) };
+      return { rev: db.rev || 0, here: [...PRES.entries()].filter(([k, v]) => k !== u.id && v.where.split(':')[0] === bid).map(([k, v]) => ({ id: k, name: v.name, role: v.role, where: v.where, at: v.at })) };
     });
     on('GET', '/businesses/:id/perf', (u, p, b, q) => { see(u, p.id); const from = +(q && q.get('from')) || 0, to = +(q && q.get('to')) || now(); return { people: perfOf(u, p.id, from, to), from, to }; });
     on('GET', '/businesses/:id/finance', (u, p, b, q) => {
@@ -1966,7 +1976,7 @@
       let sh = s.tab && sheet(s.tab);
       if (!sh) {
         let name = `${s.name}${s.ws ? ' – ' + s.ws : ''}`.slice(0, 80), n = 2; const base = name; while (db.sheets.some(x => x.businessId === s.bid && x.name.toLowerCase() === name.toLowerCase())) name = `${base} (${n++})`;
-        sh = { id: uid(), businessId: s.bid, name, category: 'Google Sheets', columns: [], labels: {}, hidden: BUILTIN.slice(), widths: {}, order: [], bin: [], access: { view: [], edit: [] }, created: now(), updated: now(), source: 'gsheet', gsrc: s.id, master: { on: false, raw: true, map: {} } };
+        sh = { id: uid(), businessId: s.bid, name, category: 'Google Sheets', columns: [], labels: {}, hidden: BUILTIN.slice(), widths: {}, order: [], bin: [], access: { view: [], edit: [] }, created: now(), updated: now(), source: 'gsheet', gsrc: s.id, master: { on: false, raw: true, map: {} }, createdBy: s.by || (u && u.id) || '', createdByName: s.byName || (u && u.name) || '' };
         db.sheets.push(sh); s.tab = sh.id;
       }
       const colOf = h => { let c = sh.columns.find(c => c.name === h); if (!c) { c = { id: 'c' + uid(), name: h, type: 'text' }; sh.columns.push(c); sh.order.push('d:' + c.id); } return c; };
@@ -2140,6 +2150,24 @@
       bb.masterCols = out; return { masterCols: out };
     });
     // import a file worksheet as its own sheet tab, with the original column names, not yet in the master sheet
+    // add file rows (arrays in the sheet's column order) to an imported sheet tab
+    function appendRaw(u, sh, rows, fromFile) {
+      const cols = sh.columns, hl = cols.map(c => c.name.toLowerCase().replace(/ \(\d+\)$/, '')); let pos = db.rows.reduce((m, r) => r.sheetId === sh.id && r.pos > m ? r.pos : m, 0), added = 0;
+      for (const row of (Array.isArray(rows) ? rows : []).slice(0, 50000)) {
+        if (!Array.isArray(row)) continue; const v = cols.map((_, i) => String(row[i] ?? '').trim()); if (!v.some(Boolean)) continue;
+        if (v.every((x, i) => !x || x.toLowerCase() === hl[i])) continue;   // repeated header row
+        const data = {}; cols.forEach((c, i) => { if (v[i]) data[c.id] = v[i]; });
+        const r = { id: uid(), sheetId: sh.id, businessId: sh.businessId, name: '', phone: '', email: '', source: fromFile ? 'Excel / Sheets' : 'Import', status: 'New', priority: 'Medium', color: '', owner: canWork(u, sh.businessId) ? '' : u.id, added: now(), followUp: null, closed: null, price: null, budget: null, notes: '', data, ref: '', log: [], updated: now(), pos: ++pos };
+        log(r, u, `Imported into “${sh.name}” (not in the master sheet until the sheet is connected)`); db.rows.push(r); added++;
+      }
+      sh.updated = now(); return added;
+    }
+    on('POST', '/sheets/:id/append-raw', (u, p, b) => {
+      const sh = sheet(p.id); need(sh, 404, 'Sheet not found'); see(u, sh.businessId); need(canImportBiz(u, sh.businessId), 403, 'You do not have permission to import data for this business'); need(sh.source === 'import', 400, 'Only imported sheets');
+      const key = String(b.key || '').slice(0, 80); sh.impParts = sh.impParts || []; if (key && sh.impParts.includes(key)) return { rows: [], added: 0, dup: true };
+      const before = new Set(db.rows.filter(r => r.sheetId === sh.id).map(r => r.id)), added = appendRaw(u, sh, b.rows, true); if (key) { sh.impParts.push(key); if (sh.impParts.length > 400) sh.impParts = sh.impParts.slice(-400); }
+      return { rows: db.rows.filter(r => r.sheetId === sh.id && !before.has(r.id)), added };
+    });
     function rawSheet(u, bid, b) {
       const p = { id: bid };
       // the same import sent twice (double click, slow network retry) creates only one sheet
@@ -2153,15 +2181,9 @@
         master: { on: false, raw: true, map: {} } };
       if (!canWork(u, p.id)) sh.access.edit = [u.id];
       if (key) sh.impKey = key;
+      sh.createdBy = u.id; sh.createdByName = u.name;
       db.sheets.push(sh);
-      const hl = heads.map(h => h.toLowerCase().replace(/ \(\d+\)$/, '')); let pos = 0, added = 0;
-      for (const row of (Array.isArray(b.rows) ? b.rows : []).slice(0, 50000)) {
-        if (!Array.isArray(row)) continue; const v = heads.map((_, i) => String(row[i] ?? '').trim()); if (!v.some(Boolean)) continue;
-        if (v.every((x, i) => !x || x.toLowerCase() === hl[i])) continue;   // repeated header row
-        const data = {}; cols.forEach((c, i) => { if (v[i]) data[c.id] = v[i]; });
-        const r = { id: uid(), sheetId: sh.id, businessId: p.id, name: '', phone: '', email: '', source: b.file ? 'Excel / Sheets' : 'Import', status: 'New', priority: 'Medium', color: '', owner: canWork(u, p.id) ? '' : u.id, added: now(), followUp: null, closed: null, price: null, budget: null, notes: '', data, ref: '', log: [], updated: now(), pos: ++pos };
-        log(r, u, `Imported into “${sh.name}” (not in the master sheet until the sheet is connected)`); db.rows.push(r); added++;
-      }
+      const added = appendRaw(u, sh, b.rows, !!b.file);
       return { sheet: sh, rows: db.rows.filter(r => r.sheetId === sh.id), added };
     }
     on('POST', '/businesses/:id/import-sheet', (u, p, b) => { see(u, p.id); need(canImportBiz(u, p.id), 403, 'You do not have permission to import data for this business'); return rawSheet(u, p.id, b); });
@@ -2194,7 +2216,7 @@
       if (!sh) { sh = { id: uid(), businessId: bid, name: 'Leads', category: 'General', columns: [], labels: {}, hidden: [], widths: {}, order: [], bin: [], access: { view: [], edit: [] }, created: now(), updated: now() }; db.sheets.push(sh); } return sh; }
     const PUSH_USER = { id: 'system', name: 'Google Sheets extension', role: 'super', businessId: '' };
     // body: { ssId, ssName, url, tabs: [{ gid, name, heads:[…], rows:[[…]], full:bool, deleted:[crmId…] }] }
-    function pushHook(key, body) {
+    function pushHook(key, body) { db.rev = (db.rev || 0) + 1;
       const bb = db.businesses.find(x => x.pushKey && x.pushKey === key); need(bb, 401, 'Unknown or old CRM key — copy the script again from Data sources');
       need(bb.status !== 'revoked' && bb.status !== 'paused', 403, 'This business is paused');
       const tabs = Array.isArray(body && body.tabs) ? body.tabs.slice(0, 30) : []; need(tabs.length, 400, 'No tabs sent');
@@ -2257,7 +2279,7 @@
           if (m !== method) continue; const mt = clean.match(re); if (!mt) continue;
           const bid = method !== 'GET' ? auditBiz(clean, body || {}) : '';
           const out = await f(u, mt.groups || {}, body || {}, new URLSearchParams(path.split('?')[1] || ''));
-          if (method !== 'GET') audit(u, method, clean, body || {}, bid || auditBiz(clean, body || {}));
+          if (method !== 'GET') { audit(u, method, clean, body || {}, bid || auditBiz(clean, body || {})); db.rev = (db.rev || 0) + 1; }
           if (method !== 'GET' || /meta|contacts/.test(clean)) save();
           return { status: 200, body: scrub(clone(out)) };
         }
