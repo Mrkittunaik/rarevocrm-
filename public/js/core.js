@@ -1474,6 +1474,15 @@
       });
       return out;
     }
+    // who is looking at a sheet right now (kept in memory only, never saved): the page calls this every ~25s
+    const PRES = new Map();
+    on('GET', '/presence', (u, p, b, q) => {
+      const where = String((q && q.get('where')) || '').slice(0, 80), t = now();
+      if (where) PRES.set(u.id, { where, at: t, name: u.name, role: u.role, bid: u.businessId || '' });
+      for (const [k, v] of PRES) if (t - v.at > 70000) PRES.delete(k);
+      const bid = where.split(':')[0];
+      return { here: [...PRES.entries()].filter(([k, v]) => k !== u.id && v.where.split(':')[0] === bid).map(([k, v]) => ({ id: k, name: v.name, role: v.role, where: v.where, at: v.at })) };
+    });
     on('GET', '/businesses/:id/perf', (u, p, b, q) => { see(u, p.id); const from = +(q && q.get('from')) || 0, to = +(q && q.get('to')) || now(); return { people: perfOf(u, p.id, from, to), from, to }; });
     on('GET', '/businesses/:id/finance', (u, p, b, q) => {
       see(u, p.id); const bid = p.id, from = +(q && q.get('from')) || 0, to = +(q && q.get('to')) || now(), inR = t => t && t >= from && t <= to;
