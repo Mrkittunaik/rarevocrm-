@@ -90,7 +90,8 @@ const myReq = sid => (S.requests || []).find(q => q.userId === S.me.id && q.shee
 const pendingReqs = bid => (S.requests || []).filter(q => q.status === 'pending' && (!bid || q.businessId === bid) && canManage(q.businessId));
 const homeBiz = () => (!isSuper() && S.me.businessId && B(S.me.businessId)) ? S.me.businessId : '';
 // people a lead can be assigned to: this business's admins, managers and team members (not viewers, not RAREVO system admins)
-const assignable = bid => S.users.filter(u => u.role !== 'viewer' && u.role !== 'super' && !u.disabled && (u.businessId === bid || (!u.businessId && u.role === 'staff')));
+// POCs = everyone registered in this business (admin, manager, team member, viewer) plus whoever is signed in; removed or blocked accounts are left out
+const assignable = bid => { const L = S.users.filter(u => u.role !== 'super' && !u.disabled && !u.blocked && !u.deleted && (u.businessId === bid || (!u.businessId && u.role === 'staff'))); const me = S.me && S.users.find(u => u.id === S.me.id); return me && me.role !== 'viewer' && !L.some(u => u.id === me.id) ? [me, ...L] : [...L.filter(u => S.me && u.id === S.me.id), ...L.filter(u => !S.me || u.id !== S.me.id)]; };
 const bizUsers = bid => S.users.filter(u => u.businessId === bid);
 function genPw() { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789@#'; const r = new Uint32Array(12); (window.crypto || window.msCrypto).getRandomValues(r); return [...r].map(x => a[x % a.length]).join(''); }
 const appLink = () => location.origin + location.pathname;
@@ -712,7 +713,7 @@ function moveSel(dr, dc, extend) {
 function editorOpts(r, c) {
   if (c.k === 'status') return STATUSES.map(x => [x, x]); if (c.k === 'priority') return PRIOS.map(x => [x, x]);
   if (c.k === 'source') return [...new Set([...SOURCES, r.source])].map(x => [x, x]);
-  if (c.k === 'owner') return [['', 'Unassigned'], ...assignable(r.businessId).map(u => [u.id, u.name]), ...(canManage(r.businessId) ? [['__newpoc', '+ Add new POC…']] : [])];
+  if (c.k === 'owner') return [['', 'Unassigned'], ...assignable(r.businessId).map(u => [u.id, u.name + (S.me && u.id === S.me.id ? ' (you)' : '') + ' · ' + roleL(u.role)]), ...(canManage(r.businessId) ? [['__newpoc', '+ Add new POC…'], ['__editpoc', '✎ Edit POCs (Team & access)…']] : [])];
   if (c.k === 'sheet') return sheetsOf(r.businessId).map(x => [x.id, x.name]);
   const d = colDef(r, c); const v = String(rawVal(r, c) || ''); let base = d.type === 'yesno' ? ['Yes', 'No'] : (d.options || []);
   if (d.dep && d.dep.col) { const pv = String((r.data || {})[d.dep.col] ?? ''), allow = d.dep.map[pv]; if (allow && allow.length) base = base.filter(x => allow.includes(x)); }
@@ -765,6 +766,7 @@ async function commitEdit(move) {
   UI.editing = null; E.td.classList.remove('editing');
   if (val === '__new') { E.td.innerHTML = E.html; return newOptModal(r, c); }
   if (val === '__newpoc') { E.td.innerHTML = E.html; return userModal(null, r.businessId, 'staff'); }
+  if (val === '__editpoc') { E.td.innerHTML = E.html; return go('/b/' + r.businessId + '/team'); }
   if (val === '__cvedit') { E.td.innerHTML = E.html; return cvEdit(r, c); }
   if (val === '__cvnew') { E.td.innerHTML = E.html; UI.cvNew = { rid: r.id, k: cvKey(r, c), ck: c.k }; return modal('Add option', `<label class="f">New option<input class="inp" id="noN"></label>`, `<button class="btn" data-act="close">Cancel</button><button class="btn pri" data-act="savecvopt">Add &amp; use</button>`); }
   const t = cellType(c), old = rawVal(r, c);
