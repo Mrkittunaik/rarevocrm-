@@ -513,7 +513,7 @@ function grid(sc) {
    ${canImp ? `<button class="btn sm" data-act="import" data-id="${esc(sc.bid)}" ${single ? `data-v="${sc.sid}"` : ''}>${ic('up')}Import</button>` : ''}${pperm('export') ? `<button class="btn sm" data-act="export" data-g="${esc(k)}">${ic('down')}Export</button>` : ''}
    <button class="btn sm" data-act="viewmenu" data-g="${esc(k)}" aria-label="View settings">${ic('eye')}View ▾</button>
    <button class="btn sm" data-act="moreopts" title="Search all tools" aria-label="Search all tools">⌕ All tools</button></div>
-   <div class="ribbon" role="toolbar" aria-label="Tools">${RIBBON.map(([gname, icn], i) => `<button class="rbn" data-act="rbn" data-v="${i}" title="${esc(gname)}">${ic(icn)}<span>${esc(gname)}</span><i>▾</i></button>`).join('')}</div>
+   <div class="ribbon" role="toolbar" aria-label="Tools"><div class="pres" id="presBar">${presHtml(sc)}</div>${RIBBON.map(([gname, icn], i) => `<button class="rbn" data-act="rbn" data-v="${i}" title="${esc(gname)}">${ic(icn)}<span>${esc(gname)}</span><i>▾</i></button>`).join('')}</div>
   ${fOpen ? `<div class="xlfilt">${sel('dr', [['today', 'Added today'], ['yday', 'Yesterday'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['custom', 'Custom dates…']], 'Any date')}${g.dr === 'custom' ? `<input type="date" class="inp sm" style="width:135px" data-act="gdate" data-g="${esc(k)}" data-v="df" value="${esc(g.df || '')}" aria-label="From"><input type="date" class="inp sm" style="width:135px" data-act="gdate" data-g="${esc(k)}" data-v="dt" value="${esc(g.dt || '')}" aria-label="To">` : ''}${sel('st', STATUSES.map(s => [s, s]), 'Status')}${sel('pr', PRIOS.map(s => [s, s]), 'Priority')}${sel('src', SOURCES.map(s => [s, s]), 'Source')}${m ? sel('ow', [['-', 'Unassigned'], ...(sc.bid ? assignable(sc.bid) : S.users).map(u => [u.id, u.name])], 'Assigned to') : ''}${!single && sc.bid ? sel('shf', sheetsOf(sc.bid).map(x => [x.id, 'Sheet: ' + x.name]), 'All sheets') : ''}${cfFilters(sc, cols, sel)}
    <div class="colors" role="group" aria-label="Colour label">${colorsOf(sc.bid).map(c => `<button class="${g.col === c ? 'on' : ''}" data-act="gcol" data-g="${esc(k)}" data-v="${c}" title="${esc(lab[c] || c)}" aria-label="Colour: ${esc(lab[c] || c)}"><i class="cd" style="--c:var(--c-${c})"></i><span>${esc(lab[c] || c)}</span></button>`).join('')}${sc.bid && canManage(sc.bid) ? `<button data-act="addcolor" data-id="${esc(sc.bid)}" title="Add more colours">＋</button><button data-act="editcolors" data-id="${esc(sc.bid)}" title="Rename or recolour these labels">✎</button>` : ''}</div>
    ${!single ? `<label class="sw small"><input type="checkbox" data-act="allcols" data-g="${esc(k)}" ${g.allCols ? 'checked' : ''}>All columns</label>` : ''}</div>` : ''}
@@ -2674,6 +2674,20 @@ function moreItems() {
     ['Tools', [it((UI.fs ? 'Exit full screen' : 'Full screen'), 'fs', {}, true, { kb: 'Esc' }), it('Undo', 'ctxundo', {}, ed, { kb: 'Ctrl+Z' }), it('Redo', 'ctxredo', {}, ed, { kb: 'Ctrl+Y' }), it('Keyboard shortcuts', 'kbd', {}), it('Restore default layout (widths, sort, hidden)', 'resetlayout', { g }, !!sc)]],
   ];
 }
+/* who else is on this sheet now — avatars at the top (Google-Sheets style) */
+const roleL = r => ({ super: 'System admin', owner: 'Business admin', admin: 'Business admin', manager: 'Manager', staff: 'Team member', viewer: 'Viewer' }[r] || r);
+function presHtml(sc) {
+  const me = S.me, here = (UI.pres || []), at = sc ? (sc.bid + ':' + sc.sid) : '';
+  if (at && UI.presAt !== at) { UI.presAt = at; setTimeout(presTick, 300); }
+  const same = here.filter(p => p.where === at), other = here.filter(p => p.where !== at);
+  const av = (p, cls) => `<span class="pav ${cls}" title="${esc(p.name)} · ${esc(roleL(p.role))}${p.where === at ? ' · on this sheet' : ' · elsewhere in this business'}">${esc(String(p.name || '?').slice(0, 1).toUpperCase())}</span>`;
+  return `<span class="small muted">Active now</span>${av({ ...me, where: at, name: me.name + ' (you)' }, 'me')}${same.map(p => av(p, 'on')).join('')}${other.map(p => av(p, 'off')).join('')}${here.length ? '' : '<span class="small muted">only you</span>'}`;
+}
+async function presTick() {
+  if (!S.me || document.hidden) return; const sc = UI.scopes && UI.scopes[UI.curScope]; const where = sc ? sc.bid + ':' + sc.sid : (R.bid ? R.bid + ':' + (R.tab || '') : '');
+  if (!where) return; try { const r = await api('GET', '/presence?where=' + encodeURIComponent(where)); UI.pres = r.here || []; const el = $('#presBar'); if (el) el.innerHTML = presHtml(sc); } catch (e) {}
+}
+setInterval(presTick, 25000); setTimeout(presTick, 1500); window.addEventListener('hashchange', () => setTimeout(presTick, 900)); document.addEventListener('visibilitychange', () => { if (!document.hidden) presTick(); });
 const RIBBON = [['Sheet', 'sheet'], ['Rows & columns', 'plus'], ['Formatting', 'fill'], ['Dropdowns', 'link'], ['Data', 'chart'], ['Permissions', 'lock'], ['Automation', 'sync'], ['History', 'cal'], ['Export', 'down'], ['Tools', 'gear']];
 A.rbn = el => { const name = RIBBON[+el.dataset.v][0], grp = moreItems().find(([g]) => g === name), L = grp ? grp[1] : [];
   popMenu(el, `<div class="mh small muted">${esc(name)}</div>` + (L.map(x => `<button class="mi ${x.danger ? 'danger' : ''}" data-act="mo" data-a="${x.act}" ${Object.entries(x.data).filter(([, v]) => v != null).map(([a, v]) => `data-${a}="${esc(v)}"`).join(' ')} ${x.on ? '' : 'disabled title="Not available here or not allowed for your role"'}>${esc(x.label)}</button>`).join('') || '<div class="small muted" style="padding:8px 12px">Nothing here</div>')); };
