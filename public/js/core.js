@@ -108,7 +108,7 @@
       if (o.log) o.log = undefined;
       return o;
     }
-    const canAssignTo = (bid, uidv) => !uidv || (() => { const t = userById(uidv); return !!t && t.role !== 'viewer' && (t.role === 'super' || !t.businessId || t.businessId === bid); })();
+    const canAssignTo = (bid, uidv) => !uidv || (() => { const t = userById(uidv); return !!t && (t.role === 'super' || !t.businessId || t.businessId === bid); })();
 
     const pubUser = u => ({ id: u.id, name: u.name, username: u.username || '', email: u.email || '', phone: u.phone || '', role: u.role, businessId: u.businessId || '', createdAt: u.createdAt, lastLogin: u.lastLogin || null, mustChange: !!u.mustChange, disabled: !!u.disabled, limited: !!u.limited, bizIds: u.bizIds || [], perms: u.perms || (['staff', 'manager', 'viewer'].includes(u.role) ? { ...PPERMS } : []), pwAt: u.pwAt || null, logins: (u.logins || []).slice(0, 10) });
     function setPerms(u, t, b) {
