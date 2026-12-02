@@ -1036,9 +1036,9 @@
     });
     function trashRows(list, u) {
       db.trash = db.trash || []; const at = now(), del = new Set(list.map(r => r.id));
-      list.forEach(r => { const c = clone(r); if (Array.isArray(c.log) && c.log.length > 20) c.log = c.log.slice(-20); db.trash.unshift({ id: uid(), rid: r.id, businessId: r.businessId, sheetId: r.sheetId, row: c, at, by: u.name, byId: u.id }); });
+      list.forEach(r => { const c = clone(r); if (Array.isArray(c.log) && c.log.length > 3) c.log = c.log.slice(0, 3); db.trash.unshift({ id: uid(), rid: r.id, businessId: r.businessId, sheetId: r.sheetId, row: c, at, by: u.name, byId: u.id }); });
       db.rows = db.rows.filter(r => !del.has(r.id));
-      const cut = at - 30 * DAY; db.trash = db.trash.filter(t => t.at > cut).slice(0, 20000);
+      const cut = at - 30 * DAY; db.trash = db.trash.filter(t => t.at > cut).slice(0, 8000);
     }
     const canDel = (u, r) => can(u, r.businessId, 'lead.delete') && (canWork(u, r.businessId) || canRow(u, r));
     on('DELETE', '/rows/:id', (u, p) => { const r = row(p.id); need(r, 404, 'Record not found'); need(canDel(u, r), 403, 'You do not have permission to delete rows'); trashRows([r], u); return { ok: true }; });
