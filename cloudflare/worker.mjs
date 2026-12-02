@@ -65,6 +65,8 @@ export class CrmStore {
     if (kvN) {
       const n = +kvN.v, parts = sql.exec("SELECT k, v FROM kv WHERE k LIKE 'meta:%' AND k != 'meta:n'").toArray(), map = new Map(parts.map(x => [x.k, x.v]));
       db = JSON.parse(Array.from({ length: n }, (_, i) => map.get('meta:' + i) || '').join('') || '{}');
+      const tn = sql.exec("SELECT v FROM kv WHERE k = 'trash:n'").toArray()[0];
+      if (tn) { const tps = sql.exec("SELECT k, v FROM kv WHERE k LIKE 'trash:%' AND k != 'trash:n'").toArray(), tm = new Map(tps.map(x => [x.k, x.v])); const tt = Array.from({ length: +tn.v }, (_, i) => tm.get('trash:' + i) || '').join(''); try { db.trash = JSON.parse(tt || '[]'); this.savedTrash = tt; } catch (e) {} }
       db.rows = []; this.saved = new Map();
       for (const r of sql.exec('SELECT id, j FROM recs')) { db.rows.push(JSON.parse(r.j)); this.saved.set(r.id, r.j); }
     } else {
@@ -96,11 +98,17 @@ export class CrmStore {
         if (this.saved.get(r.id) !== j) { sql.exec('INSERT OR REPLACE INTO recs (id, bid, sid, j) VALUES (?, ?, ?, ?)', r.id, r.businessId || '', r.sheetId || '', j); this.saved.set(r.id, j); }
       }
       for (const id of [...this.saved.keys()]) if (!seen.has(id)) { sql.exec('DELETE FROM recs WHERE id = ?', id); this.saved.delete(id); }
-      const meta = { ...this.db, rows: undefined }, txt = JSON.stringify(meta), parts = [];
+      // deleted rows (trash) are big and rarely change, so they are stored apart and only rewritten when they change
+      const tt = JSON.stringify(this.db.trash || []);
+      if (tt !== this.savedTrash) { const tp = []; for (let i = 0; i < tt.length; i += CHUNK) tp.push(tt.slice(i, i + CHUNK));
+        sql.exec("DELETE FROM kv WHERE k LIKE 'trash:%'"); tp.forEach((p, i) => sql.exec('INSERT INTO kv (k, v) VALUES (?, ?)', 'trash:' + i, p)); sql.exec("INSERT INTO kv (k, v) VALUES ('trash:n', ?)", String(tp.length)); this.savedTrash = tt; }
+      const meta = { ...this.db, rows: undefined, trash: undefined }, txt = JSON.stringify(meta), parts = [];
       for (let i = 0; i < txt.length; i += CHUNK) parts.push(txt.slice(i, i + CHUNK));
-      sql.exec("DELETE FROM kv WHERE k LIKE 'meta:%'");
-      parts.forEach((p, i) => sql.exec('INSERT INTO kv (k, v) VALUES (?, ?)', 'meta:' + i, p));
-      sql.exec("INSERT INTO kv (k, v) VALUES ('meta:n', ?)", String(parts.length));
+      if (txt !== this.savedMeta) {
+        sql.exec("DELETE FROM kv WHERE k LIKE 'meta:%'");
+        parts.forEach((p, i) => sql.exec('INSERT INTO kv (k, v) VALUES (?, ?)', 'meta:' + i, p));
+        sql.exec("INSERT INTO kv (k, v) VALUES ('meta:n', ?)", String(parts.length)); this.savedMeta = txt;
+      }
     });
     if (this.migrate) { const n = this.migrate; this.migrate = 0; await st.delete(['db:n', ...Array.from({ length: n }, (_, i) => 'db:' + i)].slice(0, 128)); }
   }
@@ -123,7 +131,7 @@ export class CrmStore {
     const secure = url.protocol === 'https:' ? '; Secure' : '';
     const db = this.db, core = this.core;
     if (method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-    if (p === '/health') return send(200, { ok: true, mode: 'server', app: 'rarevo-crm', host: 'cloudflare', version: '10.32' });
+    if (p === '/health') return send(200, { ok: true, mode: 'server', app: 'rarevo-crm', host: 'cloudflare', version: '10.36' });
     if (p === '/__cron') return this.autosync();
     const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) ? await readBody(req) : {};
 
